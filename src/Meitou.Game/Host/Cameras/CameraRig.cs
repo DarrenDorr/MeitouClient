@@ -118,10 +118,11 @@ public sealed class CameraRig
 
     /// <summary>
     /// Publish an already geometry-validated RPG pose instead of advancing the native camera.
-    /// The first pose is a cut; subsequent poses interpolate. No strategy height settling
+    /// The first pose is a cut. Blend only after a caller proves the swept path is safe.
+    /// No strategy height settling
     /// or leash is applied to this path; callers must restrict it to local single-player.
     /// </summary>
-    internal void UpdateAshlands(CameraState pose)
+    internal void UpdateAshlands(CameraState pose, bool safeBlend = false)
     {
         if (!IsAshlands)
         {
@@ -130,7 +131,8 @@ public sealed class CameraRig
             IsFree = false;
             _states.Snap(pose);
         }
-        else _states.Push(pose);
+        else if (safeBlend) _states.Push(pose);
+        else _states.Snap(pose);
     }
 
     internal void EndAshlands()
