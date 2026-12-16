@@ -227,6 +227,7 @@ public abstract class ClientSession : ISessionView, IDisposable
     // install both callbacks together; no actor is controlled until it does.
     internal Func<TickInput, AshlandsRpgInput.Route>? AshlandsRoute { get; set; }
     internal Action<AshlandsRpgInput.Route>? AshlandsApply { get; set; }
+    internal Func<AshlandsRpgInput.Route, CameraState?>? AshlandsCameraPose { get; set; }
 
 
     /// <summary>
@@ -242,7 +243,13 @@ public abstract class ClientSession : ISessionView, IDisposable
             ? Bindings.ResolveAshlands(raw, routed.NativeInput)
             : Bindings.Resolve(raw);
         TakeClockActions(actions);
-        Camera.Update((float)Ticks.TickSeconds, actions);
+        // The provider must validate geometry, current actor and host state. Never
+        // grant an RPG camera to a replica or while forced camera bounds apply.
+        var pose = HasWorld && !CurrentSnapshot.Rules.ForceCameraLeash && Camera.Bounds is null
+            && route is { Capture: true } captured && AshlandsCameraPose is { } provide
+            ? provide(captured) : null;
+        if (pose is { } rpgPose) Camera.UpdateAshlands(rpgPose);
+        else Camera.Update((float)Ticks.TickSeconds, actions);
         // Apply after the native camera tick, before other tick observers and before
         // AdvanceSimulation. The adapter must recheck pause/actor validity here.
         if (route is { } owned) AshlandsApply?.Invoke(owned);
