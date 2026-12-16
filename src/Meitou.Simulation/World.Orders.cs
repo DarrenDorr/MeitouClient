@@ -85,6 +85,7 @@ public sealed partial class World
     OrderCheck Give(CharacterId actor, TaskType row, OrderOptions o)
     {
         if (!Characters.TryResolveNext(actor, out int slot) || Characters.Cold(slot) is null) return OrderCheck.Gone;
+        if (AshlandsOwns(slot) && !AshlandsBodyRow(row)) return OrderCheck.Blocked();
         if (row == TaskType.MoveCusOrdered && SystemOf<MovementSystem>() is { } movement)
             return movement.GiveMove(this, slot, o.Point, o.Queued);
         if (EntryOf(row, actor, o.Target ?? CharacterId.None, o.Site, o.Point, o.Reach) is not { } entry)
