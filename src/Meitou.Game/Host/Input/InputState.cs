@@ -204,6 +204,18 @@ public sealed class InputState
     }
 
     /// <summary>
+    /// Focus loss for the experimental RPG window: discard stale edges,
+    /// accumulated look/wheel and physical pointer bookkeeping as well as held
+    /// state. The window must require actual neutral physical input on return.
+    /// </summary>
+    internal void ResetAshlandsFocusInput()
+    {
+        ReleaseAll();
+        Array.Clear(_pointerHeld);
+        _pending = new TickInput();
+    }
+
+    /// <summary>
     /// The snapshot for the next tick; the edges and sums start over.
     /// </summary>
     public TickInput Consume()
