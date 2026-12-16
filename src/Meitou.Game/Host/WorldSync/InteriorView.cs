@@ -90,7 +90,7 @@ sealed partial class InteriorView(GameHost host)
     bool _floorFollowManual;
 
     // RPG uses the owned actor, independently of the strategy follow target.
-    CharacterId? ManualFloorActor => host.Session is WorldSession local && local.Camera.IsAshlands
+    CharacterId? ManualFloorActor => host.Session is WorldSession local
         && local.World.AshlandsOwner is { } owner && owner.Epoch == local.Epoch
         ? owner.Actor : null;
     /// <summary>
