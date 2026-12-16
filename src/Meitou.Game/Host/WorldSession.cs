@@ -29,6 +29,49 @@ public sealed class WorldSession : ClientSession
     /// The walkability every world of the session uses (open ground when none was given).
     /// </summary>
     readonly IWalkability _worldWalkability;
+    AshlandsRpgController? _ashlands;
+
+    // Explicit opt-in only, between frames. Do not attach until the window has
+    // implemented UI/cursor ownership and a complete scene clearance provider.
+    internal void AttachAshlandsController(Func<AshlandsRpgController.Frame> frame,
+        Func<Vector3, Vector3, float?> clearance)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(clearance);
+        if (_ashlands is not null) throw new InvalidOperationException("RPG controller already attached");
+        EndTickAhead();
+        SettleAhead();
+        var controller = new AshlandsRpgController(this, frame, clearance);
+        _ashlands = controller;
+        AshlandsRoute = controller.Route;
+        AshlandsCameraPose = controller.Pose;
+        AshlandsApply = controller.Apply;
+    }
+
+    internal void RefreshAshlandsController()
+    {
+        if (_ashlands is null) return;
+        EnsureNotRunning();
+        _ashlands.Refresh();
+    }
+
+    internal void DetachAshlandsController()
+    {
+        if (_ashlands is null) return;
+        EnsureNotRunning();
+        _ashlands.Detach();
+        ClearAshlandsCallbacks();
+        Input.ReleaseAll();
+    }
+
+    void ClearAshlandsCallbacks()
+    {
+        AshlandsRoute = null;
+        AshlandsApply = null;
+        AshlandsCameraPose = null;
+        _ashlands = null;
+        Camera.EndAshlands();
+    }
 
     /// <summary>
     /// Makes the session: the clocks (the world's tick must be the simulation clock's), the game clock, the bindings, the camera rig over the ground
@@ -96,6 +139,7 @@ public sealed class WorldSession : ClientSession
     public World ReplaceWorld(IEnumerable<ITickSystem> systems, Action<World>? setup = null)
     {
         EnsureNotRunning();
+        DetachAshlandsController();
         var list = systems.ToList();
         var next = new World(_worldSettings, _worldWalkability, list);
         next.Floaters = World.Floaters;   // the events keep their floater queue across the swap (setup raises some before it is plugged again)
@@ -163,6 +207,8 @@ public sealed class WorldSession : ClientSession
             }
         }
         _runner?.Dispose();
+        // The world itself is discarded below; no old lease survives disposal.
+        ClearAshlandsCallbacks();
         World.Terrain.PublishTo(null);
         World.Maps.PublishTo(null);
         Discard(World);
@@ -526,7 +572,7 @@ public sealed class WorldSession : ClientSession
     public override void BeginTickAhead()
     {
         EnsureNotRunning();
-        if (_aheadTicks > 0 || Simulation.IsPaused) return;
+        if (_ashlands is not null || _aheadTicks > 0 || Simulation.IsPaused) return;
         // Rounded down (a tick short runs in the next frame; one too many holds the picture a frame), plus a hair: the average nears a steady count
         // from below. The limit at least 1: under half speed (photo mode's slow motion) it fell below the least.
         int count = (int)Math.Clamp(Math.Floor(_owedPerFrame + 0.1), 1, Math.Max(1, Simulation.MaxTicksPerFrame * Simulation.Speed));
