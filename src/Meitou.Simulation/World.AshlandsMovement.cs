@@ -1,0 +1,194 @@
+using System.Numerics;
+using Meitou.Data.Gameplay.Ai;
+using Meitou.Simulation.Ai;
+using Meitou.Simulation.Combat;
+using Meitou.Simulation.Movement;
+using Meitou.Simulation.Player;
+
+namespace Meitou.Simulation;
+
+public sealed partial class World
+{
+    internal enum AshlandsMoveResult : byte { Rejected, Idle, Held, Started, Blocked }
+
+    // Transient local-only state; the host supplies a strictly increasing input
+    // sequence for this world's lifetime, not a render-frame number that resets.
+    long _ashlandsInputSequence = -1;
+    int _ashlandsStartingSlot = -1;
+    bool _ashlandsWalk;
+    Vector2 _ashlandsHeading;
+    const float AshlandsLookAhead = 36f;
+    const float AshlandsProbe = 4f;
+    const float AshlandsHeightStep = 8f;
+
+    internal bool AshlandsPermitsMoveStart(int slot, in TaskRequest request) =>
+        Characters.Phase == TablePhase.Inputs && _ashlandsStartingSlot == slot
+        && AshlandsOwns(slot) && AshlandsSuppressChooser(slot)
+        && request.Task == CharacterTask.GoTo && request.Row == TaskType.MoveCusOrdered
+        && request.Source == TaskSource.AshlandsManual && !request.Forced
+        && request.Goal is null;
+
+    /// <summary>
+    /// Apply a single camera-relative horizontal intent, already rotated to world
+    /// coordinates by the host. No position teleport or direct velocity writes.
+    /// The caller must settle tick-ahead before entering this transaction.
+    /// A Started result means a task was submitted, NOT that a path was found.
+    /// </summary>
+    internal AshlandsMoveResult ApplyAshlandsMovement(long epoch, CharacterId actor,
+        long sequence, Vector2 heading, bool sprint, bool toggleWalk, bool toggleSneak)
+    {
+        if (Characters.Phase != TablePhase.Outside || sequence < 0
+            || sequence <= _ashlandsInputSequence
+            || _ashlandsControl.Owner != new AshlandsManualControl.Scope(epoch, actor)
+            || !float.IsFinite(heading.X) || !float.IsFinite(heading.Y)
+            || !Characters.TryResolveNext(actor, out int slot) || !AshlandsOwns(slot))
+            return AshlandsMoveResult.Rejected;
+
+        _ashlandsInputSequence = sequence;
+        Characters.BeginTick();
+        Characters.Phase = TablePhase.Inputs;
+        try
+        {
+            // The body may have changed since the host acquired the lease. Never
+            // overwrite a forced task or a task whose provenance is not ours.
+            if (!AshlandsSuppressChooser(slot) || !AshlandsInterruptible(actor, out _))
+                return AshlandsMoveResult.Rejected;
+
+            var cold = Characters.Cold(slot)!;
+            ref var n = ref Characters.Next[slot];
+            bool owned = cold.Running?.Source == TaskSource.AshlandsManual;
+            if (!owned && (n.Task != (byte)CharacterTask.Idle || cold.Running is not null))
+                return AshlandsMoveResult.Rejected;
+
+            if (toggleWalk) _ashlandsWalk = !_ashlandsWalk;
+            if (toggleSneak)
+            {
+                if (Orders.Has(cold, CharacterOrders.Sneak))
+                {
+                    cold.Orders &= ~CharacterOrders.Sneak;
+                    if (cold.Medical is { } low) low.StayingLow = false;
+                }
+                else Orders.SneakOn(cold);
+            }
+
+            // The native speed caps still apply injury, load, water and stealth.
+            byte mode = sprint ? SpeedMode.Free : _ashlandsWalk ? SpeedMode.Walk : SpeedMode.Run;
+            heading = Vector2.Clamp(heading, -Vector2.One, Vector2.One);
+            if (heading.LengthSquared() <= 1e-6f)
+            {
+                StopAshlandsOwnedMove(slot);
+                return AshlandsMoveResult.Idle;
+            }
+            heading = Vector2.Normalize(heading);
+
+            if (!TryAshlandsLocalTarget(n.Position, heading,
+                cold.FootprintRadius > 0 ? cold.FootprintRadius : CombatTuning.DefaultFootprint, out var target))
+            {
+                StopAshlandsOwnedMove(slot);
+                return AshlandsMoveResult.Blocked;
+            }
+
+            if (DestinationAccess.WalkRefused(this, slot, TaskType.MoveCusOrdered, target))
+            {
+                StopAshlandsOwnedMove(slot);
+                return AshlandsMoveResult.Blocked;
+            }
+
+            // Keep an existing forward path until it needs extending. A turn
+            // cancels the old owned path, so it cannot steer the character back.
+            bool sameHeading = Vector2.Dot(_ashlandsHeading, heading) >= .995f;
+            var remaining = n.Goal - new Vector2(n.Position.X, n.Position.Z);
+            if (owned && n.Task == (byte)CharacterTask.GoTo && sameHeading
+                && Vector2.Dot(remaining, heading) > AshlandsLookAhead * .5f
+                && Vector2.DistanceSquared(n.Goal, new Vector2(target.X, target.Z)) < 20f * 20f)
+            {
+                n.Mode = mode;
+                return AshlandsMoveResult.Held;
+            }
+
+            if (owned && !sameHeading) StopAshlandsOwnedMove(slot);
+            _ashlandsStartingSlot = slot;
+            StartResult started;
+            try
+            {
+                started = TaskStart.Start(this, slot,
+                    new TaskRequest(CharacterTask.GoTo, TaskType.MoveCusOrdered, TaskSource.AshlandsManual)
+                    { Point = target, Mode = mode });
+            }
+            finally { _ashlandsStartingSlot = -1; }
+
+            if (started != StartResult.Started)
+            {
+                StopAshlandsOwnedMove(slot);
+                return AshlandsMoveResult.Blocked;
+            }
+            _ashlandsHeading = heading;
+            return AshlandsMoveResult.Started;
+        }
+        finally
+        {
+            Characters.Phase = TablePhase.Outside;
+            Characters.EndTick();
+        }
+    }
+
+    // Walk the existing near-height surface in short samples, using the native
+    // wall sweep and stand query. Do not choose a random neighbouring floor or
+    // use unloaded-zone fallback. Native path service does the actual movement.
+    internal bool TryAshlandsLocalTarget(Vector3 from, Vector2 heading, float radius, out Vector3 target)
+    {
+        target = from;
+        if (!float.IsFinite(from.X) || !float.IsFinite(from.Y) || !float.IsFinite(from.Z)
+            || !float.IsFinite(heading.X) || !float.IsFinite(heading.Y)
+            || heading.LengthSquared() < .99f || heading.LengthSquared() > 1.01f
+            || !float.IsFinite(radius) || radius <= 0
+            || Walkability.AwaitsMesh(from.X, from.Z)) return false;
+
+        var at = from;
+        for (float distance = 0; distance < AshlandsLookAhead; distance += AshlandsProbe)
+        {
+            var step = Walkability.Slide(at, heading * AshlandsProbe, radius);
+            if (!float.IsFinite(step.X) || !float.IsFinite(step.Y)
+                || step.LengthSquared() > AshlandsProbe * AshlandsProbe + .001f
+                || Vector2.Dot(step, heading) <= .05f) break;
+            float x = at.X + step.X, z = at.Z + step.Y;
+            if (Walkability.AwaitsMesh(x, z)
+                || !Walkability.TryStand(x, z, at.Y, out float y)
+                || !float.IsFinite(y) || MathF.Abs(y - at.Y) > AshlandsHeightStep
+                || !Walkability.IsOnSurface(x, z, y)) break;
+            at = new Vector3(x, y, z);
+        }
+
+        // Native arrival radius is 10. Don't submit an effectively arrived
+        // destination: this slice intentionally waits at such a tight edge.
+        if (Vector2.DistanceSquared(new(from.X, from.Z), new(at.X, at.Z))
+            <= MovementSystem.ArriveRadius * MovementSystem.ArriveRadius) return false;
+        if (!Walkability.LineOfSight(from, at)) return false;
+        target = at;
+        return true;
+    }
+
+    void StopAshlandsOwnedMove(int slot)
+    {
+        var cold = Characters.Cold(slot)!;
+        if (cold.Running?.Source == TaskSource.AshlandsManual
+            && Characters.Next[slot].Task is (byte)CharacterTask.GoTo or (byte)CharacterTask.Idle
+            && AshlandsSuppressChooser(slot))
+            TaskStart.End(this, slot, TaskEnd.Stopped);
+        _ashlandsHeading = Vector2.Zero;
+    }
+
+    void ResetAshlandsMovement()
+    {
+        _ashlandsWalk = false;
+        _ashlandsHeading = Vector2.Zero;
+    }
+
+    void HashAshlandsMovement(ref StateHasher h)
+    {
+        h.Add(_ashlandsInputSequence);
+        h.Add(_ashlandsWalk ? 1 : 0);
+        h.Add(_ashlandsHeading.X);
+        h.Add(_ashlandsHeading.Y);
+    }
+}
