@@ -70,6 +70,7 @@ public sealed class AshlandsWorldLeaseTests
         Assert.False(rig.World.TryAcquireAshlands(4, rig.Mate));
         Assert.True(rig.World.TryAcquireAshlands(4, f));
         Assert.True(rig.World.ReleaseAshlands(4, f));
+        Assert.False(rig.World.TryAcquireAshlands(5, rig.Mate));
         Assert.True(rig.World.TryAcquireAshlands(4, rig.Mate));
     }
 
