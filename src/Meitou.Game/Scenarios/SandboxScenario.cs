@@ -340,7 +340,7 @@ sealed class SandboxScenario(GameHost host)
     /// </summary>
     internal void FollowCamera()
     {
-        if (host.Player.Follow is not { } id || host.Session.Camera.IsFree) return;
+        if (host.Session.Camera.IsAshlands || host.Player.Follow is not { } id || host.Session.Camera.IsFree) return;
         var characters = host.Session.CurrentSnapshot.Characters;
         if (characters.FirstOrDefault(c => c.Id == id) is not { } followed)
         {
@@ -372,7 +372,7 @@ sealed class SandboxScenario(GameHost host)
     /// </summary>
     internal void SandboxFollowCamera()
     {
-        if (!IsSandbox || !_sandboxFollow || host.Session.Camera.IsFree) return;
+        if (!IsSandbox || !_sandboxFollow || host.Session.Camera.IsFree || host.Session.Camera.IsAshlands) return;
         var characters = host.Session.CurrentSnapshot.Characters;
         if (characters.FirstOrDefault(c => c.Id == SandboxHero) is not { } hero) return;
         var drawn = host.Characters.DrawnPosition(hero);
