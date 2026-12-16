@@ -97,16 +97,21 @@ public sealed partial class World
             // Keep an existing forward path until it needs extending. A turn
             // cancels the old owned path, so it cannot steer the character back.
             bool sameHeading = Vector2.Dot(_ashlandsHeading, heading) >= .995f;
-            var remaining = n.Goal - new Vector2(n.Position.X, n.Position.Z);
-            if (owned && n.Task == (byte)CharacterTask.GoTo && sameHeading
+            var position = new Vector2(n.Position.X, n.Position.Z);
+            var remaining = n.Goal - position;
+            var validated = new Vector2(target.X, target.Z) - position;
+            bool shortened = Vector2.Dot(remaining, heading) > Vector2.Dot(validated, heading) + .1f
+                || (remaining.LengthSquared() > 1e-6f && validated.LengthSquared() > 1e-6f
+                    && Vector2.Dot(Vector2.Normalize(remaining), Vector2.Normalize(validated)) < .995f);
+            if (owned && n.Task == (byte)CharacterTask.GoTo && sameHeading && !shortened
                 && Vector2.Dot(remaining, heading) > AshlandsLookAhead * .5f
-                && Vector2.DistanceSquared(n.Goal, new Vector2(target.X, target.Z)) < 20f * 20f)
+                && Vector2.DistanceSquared(remaining, validated) < 20f * 20f)
             {
                 n.Mode = mode;
                 return AshlandsMoveResult.Held;
             }
 
-            if (owned && !sameHeading) StopAshlandsOwnedMove(slot);
+            if (owned && (!sameHeading || shortened)) StopAshlandsOwnedMove(slot);
             _ashlandsStartingSlot = slot;
             StartResult started;
             try
