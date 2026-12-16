@@ -492,6 +492,7 @@ public sealed class DecisionSystem
         for (int i = 0; i < table.HighWater; i++)
         {
             if (!table.Previous[i].Alive || table.Previous[i].Dormant || !world.Steps(i) || table.Cold(i) is not { } cold) continue;
+            if (world.AshlandsSuppressChooser(i)) continue;
             if (Decides(cold) && Saving.OrderSave.Pending(cold)) Saving.OrderSave.Restore(world, i, cold);
             if (!Concerns(cold)) continue;
             bool asked = Asked(world, i, cold);
@@ -720,6 +721,7 @@ public sealed class DecisionSystem
         {
             if (RowOf(world, i) is not { Due: true, Thought: false } row || table.Cold(i) is not { } cold) continue;
 
+            if (world.AshlandsSuppressChooser(i)) continue;
             row.Thought = true;
             row.Pick = Ladder.Run(_steps, row, null, cold.Jobs.Count > 0);
         }
@@ -746,6 +748,7 @@ public sealed class DecisionSystem
         for (int i = 0; i < table.HighWater; i++)
         {
             if (!table.Next[i].Alive || !world.Steps(i) || table.Cold(i) is not { } cold) continue;
+            if (world.AshlandsSuppressChooser(i)) continue;
             if (Decides(cold) && cold.OrderWins) Hold(world, i);   // made a player character while its order held it
 
             var row = RowOf(world, i) is { Thought: true } r && r.Id == table.IdOf(i) ? r : null;
@@ -917,6 +920,7 @@ public sealed class DecisionSystem
         for (int i = 0; i < table.HighWater; i++)
         {
             if (!table.Next[i].Alive || !world.Steps(i) || table.Cold(i) is not { } cold) continue;
+            if (world.AshlandsSuppressChooser(i)) continue;
             if (Decides(cold) && cold.OrderWins) Hold(world, i);
 
             if (Decides(cold)) PausedPlayer(world, i, cold);
