@@ -82,7 +82,7 @@ internal sealed class AshlandsRpgController
             || !_session.World.TryAcquireAshlands(_epoch, actor))
         {
             Release();
-            _input.Update(TickInput.None, f.Requested, false, null);
+            _input.Suspend();
             return null;
         }
         _owned = actor;
@@ -108,7 +108,7 @@ internal sealed class AshlandsRpgController
         {
             Release();
             _session.Camera.EndAshlands();
-            _input.Update(TickInput.None, f.Requested, false, null);
+            _input.Suspend();
         }
         _prepared = false;
     }
@@ -125,7 +125,7 @@ internal sealed class AshlandsRpgController
             Release();
             _session.Camera.EndAshlands();
             // Force neutral re-arm on the next eligible control tick.
-            _input.Update(TickInput.None, f.Requested, false, null);
+            _input.Suspend();
         }
     }
 
