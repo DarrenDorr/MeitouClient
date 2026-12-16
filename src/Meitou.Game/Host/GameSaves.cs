@@ -243,6 +243,7 @@ sealed class GameSaves(GameHost host)
         bool ahead = PreparedBase is { IsCompletedSuccessfully: true } && ReferenceEquals(_preparedFor, LoadedSave);
         try
         {
+            host.LocalSession.SuspendAshlandsForSave();
             pending = CaptureSave(world, ahead);
         }
         catch (Exception e)
