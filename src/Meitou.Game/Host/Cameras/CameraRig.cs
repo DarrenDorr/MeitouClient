@@ -112,6 +112,43 @@ public sealed class CameraRig
     /// </summary>
     public bool IsFree { get; private set; }
 
+    /// <summary>Transient RPG pose ownership; native strategy/free state remains available for return.</summary>
+    internal bool IsAshlands { get; private set; }
+    Saved? _ashlandsReturn;
+
+    /// <summary>
+    /// Publish an already geometry-validated RPG pose instead of advancing the native camera.
+    /// The first pose is a cut; subsequent poses interpolate. No strategy height settling
+    /// or leash is applied to this path; callers must restrict it to local single-player.
+    /// </summary>
+    internal void UpdateAshlands(CameraState pose)
+    {
+        if (!IsAshlands)
+        {
+            _ashlandsReturn = Save();
+            IsAshlands = true;
+            IsFree = false;
+            _states.Snap(pose);
+        }
+        else _states.Push(pose);
+    }
+
+    internal void EndAshlands()
+    {
+        if (!IsAshlands) return;
+        var saved = _ashlandsReturn;
+        IsAshlands = false;
+        _ashlandsReturn = null;
+        if (saved is { } native) Restore(native);
+    }
+
+    void ForgetAshlands()
+    {
+        IsAshlands = false;
+        _ashlandsReturn = null;
+    }
+
+
     /// <summary>
     /// The camera as of the previous tick.
     /// </summary>
@@ -132,6 +169,7 @@ public sealed class CameraRig
     /// </summary>
     public void Place(Vector2 pivotXz, float yaw, float pitch, float distance, float? height = null)
     {
+        ForgetAshlands();
         IsFree = false;
         Strategy.Place(pivotXz, yaw, pitch, distance, height);
         _states.Snap(Strategy.State);
@@ -149,6 +187,7 @@ public sealed class CameraRig
     /// </summary>
     public void TakeOver(CameraState from, bool strategy)
     {
+        ForgetAshlands();
         Free.Enter(from);
         IsFree = true;
         if (strategy) Toggle();
@@ -163,7 +202,7 @@ public sealed class CameraRig
     /// <summary>
     /// The rig as it is now, for <see cref="Restore"/>.
     /// </summary>
-    public Saved Save() => new(Strategy.PivotXz, Strategy.Pivot.Y, Strategy.Yaw, Strategy.Pitch, Strategy.Distance, IsFree, Free.State);
+    public Saved Save() => _ashlandsReturn ?? new(Strategy.PivotXz, Strategy.Pivot.Y, Strategy.Yaw, Strategy.Pitch, Strategy.Distance, IsFree, Free.State);
 
     /// <summary>
     /// Cuts back to the rig <paramref name="saved"/>: the strategy camera where it stood (whatever the free camera did since), or the free camera
@@ -197,6 +236,7 @@ public sealed class CameraRig
     /// </summary>
     public void Update(float dt, ActionState actions)
     {
+        EndAshlands();
         bool cut = false;
         if (actions.Pressed(InputAction.ToggleFreeCamera))
         {
