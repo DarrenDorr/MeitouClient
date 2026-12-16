@@ -126,7 +126,18 @@ public sealed partial class World
                 return AshlandsMoveResult.Held;
             }
 
+            // A short valid corridor must not be resubmitted every control tick
+            // while the path worker is still answering. The watchdog above owns
+            // bounded retries. A new heading always supersedes the old request.
+            if (owned && sameHeading && !shortened
+                && cold.PathRequest != 0
+                && (n.Flags & (ushort)MoveFlags.Pending) != 0)
+            {
+                n.Mode = mode;
+                return AshlandsMoveResult.Held;
+            }
             if (owned && (!sameHeading || shortened)) StopAshlandsOwnedMove(slot);
+            if (retry || !sameHeading) cold.GivenUpRetryTick = 0;
             _ashlandsStartingSlot = slot;
             StartResult started;
             try
@@ -166,6 +177,13 @@ public sealed partial class World
             || !float.IsFinite(reach) || reach < AshlandsProbe || reach > AshlandsLookAhead
             || Walkability.AwaitsMesh(from.X, from.Z)) return false;
 
+        // The native surface query can identify an inset point on the nearby
+        // polygon when an actor is touching a furniture cutout. Permit a short
+        // WALK back onto it only in the direction the player actually requested.
+        // Deep/disconnected off-mesh positions remain a separate recovery case.
+        if (!Walkability.IsOnSurface(from.X, from.Z, from.Y))
+            return TryAshlandsEdgeExit(from, heading, radius, out target);
+
         var at = from;
         var lastVisible = from;
         for (float distance = 0; distance < reach; distance += AshlandsProbe)
@@ -193,6 +211,30 @@ public sealed partial class World
         if (Vector2.DistanceSquared(new(from.X, from.Z), new(lastVisible.X, lastVisible.Z))
             <= MovementSystem.FinalArrive * MovementSystem.FinalArrive) return false;
         target = lastVisible;
+        return true;
+    }
+
+    bool TryAshlandsEdgeExit(Vector3 from, Vector2 heading, float radius, out Vector3 target)
+    {
+        target = from;
+        if (!Walkability.IsWalkable(from.X, from.Z, from.Y)) return false;
+        var point = Walkability.SurfacePoint(from, 2f);
+        if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z)
+            || MathF.Abs(point.Y - from.Y) > AshlandsHeightStep) return false;
+        var step = new Vector2(point.X - from.X, point.Z - from.Z);
+        float length = step.Length();
+        if (length <= MovementSystem.FinalArrive || length > AshlandsRecoveryReach
+            || Vector2.Dot(step / length, heading) < .7071f
+            || Walkability.AwaitsMesh(point.X, point.Z)) return false;
+        var swept = Walkability.Slide(from, step, radius);
+        if (!float.IsFinite(swept.X) || !float.IsFinite(swept.Y)
+            || Vector2.DistanceSquared(swept, step) > .0001f
+            || !Walkability.TryStand(point.X, point.Z, from.Y, out float y)
+            || !float.IsFinite(y) || MathF.Abs(y - from.Y) > AshlandsHeightStep
+            || !Walkability.IsOnSurface(point.X, point.Z, y)) return false;
+        // Native path request/door access and movement-step checks still apply.
+        // No coordinate assignment or direct teleport.
+        target = new Vector3(point.X, y, point.Z);
         return true;
     }
 
