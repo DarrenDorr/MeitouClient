@@ -181,6 +181,25 @@ sealed class WorldPicking(PlayerInterface player)
         LevelHits(host, origin, direction, limit).Concat(SiteHits(host, origin, direction, limit));
 
     /// <summary>
+    /// Positive collision hits from the reviewed non-room static/site picking
+    /// path. This is NOT a full render-mesh ray query or a camera-clear result.
+    /// A missing hit says nothing about walls of rooms, props without collision,
+    /// streamed geometry or other scene classes.
+    /// </summary>
+    internal string[]? AshlandsStaticOccluders(Vector3 eye, Vector3 target)
+    {
+        if (player.Build.Services is not { } host) return null;
+        var delta = target - eye;
+        float distance = delta.Length();
+        if (!float.IsFinite(distance) || distance <= .1f || distance > 400f) return null;
+        var direction = delta / distance;
+        return StaticHits(host, eye, direction, distance - .1f)
+            .Where(hit => float.IsFinite(hit.T) && hit.T >= 0 && hit.T < distance - .1f)
+            .Select(hit => hit.PlacementId).Distinct(StringComparer.Ordinal)
+            .OrderBy(id => id, StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
     /// The first hit of the ray within <paramref name="limit"/> on the collision of each level building without rooms it meets.
     /// </summary>
     IEnumerable<StaticHit> LevelHits(BuildServices host, Vector3 origin, Vector3 direction, float limit)
@@ -200,7 +219,7 @@ sealed class WorldPicking(PlayerInterface player)
 
             var at = new Vector3(b.Position.X, y, b.Position.Z);
             if (RayMeshHit((origin, direction), mesh, at, b.Rotation) is { } hit && hit.T < limit)
-                yield return new StaticHit(hit.T, hit.Normal, candidate.Footprint, at, b.Rotation);
+                yield return new StaticHit(hit.T, hit.Normal, candidate.Footprint, at, b.Rotation, b.Key);
         }
     }
 
@@ -250,7 +269,7 @@ sealed class WorldPicking(PlayerInterface player)
         // A tilted site's collision stands with its whole turn (the original's shapes hang on the building's node).
         if (RayMeshHit((origin, direction), mesh, site.Position, tilted ? site.Rotation : yaw) is not { } hit || hit.T >= limit) return null;
 
-        return new StaticHit(hit.T, hit.Normal, footprint, site.Position, yaw);
+        return new StaticHit(hit.T, hit.Normal, footprint, site.Position, yaw, site.Id);
     }
 
     /// <summary>
@@ -862,7 +881,7 @@ sealed class WorldPicking(PlayerInterface player)
     /// <summary>
     /// A hit of a ray on the collision of a building without rooms, with the building's footprint and placement.
     /// </summary>
-    readonly record struct StaticHit(float T, Vector3 Normal, BuildingFootprint Footprint, Vector3 Position, Quaternion Rotation)
+    readonly record struct StaticHit(float T, Vector3 Normal, BuildingFootprint Footprint, Vector3 Position, Quaternion Rotation, string PlacementId)
     {
         /// <summary>
         /// Whether <paramref name="point"/> lies inside one of the building's collision shapes (its hull on the ground, from the building's
