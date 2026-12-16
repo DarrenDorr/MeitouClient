@@ -14,6 +14,26 @@ public sealed class AshlandsRpgInputTests
     }
 
     [Fact]
+    public void Focus_reset_discards_old_edges_pointer_and_accumulated_look()
+    {
+        var input = new InputState();
+        input.SetKey(Key.LeftControl, true);
+        input.SetKey(Key.CapsLock, true);
+        input.SetPointer(MouseButton.Left, true);
+        input.SetMouseButton(MouseButton.Left, true);
+        input.AddMouseDelta(100, 50);
+        input.AddWheel(3);
+        input.ResetAshlandsFocusInput();
+        var tick = input.Consume();
+        Assert.False(tick.WasPressed(Key.LeftControl));
+        Assert.False(tick.IsDown(Key.CapsLock));
+        Assert.False(tick.WasPressed(MouseButton.Left));
+        Assert.False(input.IsPointerHeld(MouseButton.Left));
+        Assert.Equal(Vector2.Zero, tick.MouseDelta);
+        Assert.Equal(0f, tick.Wheel);
+    }
+
+    [Fact]
     public void Rts_passes_original_tick_without_changing_it()
     {
         var input = new InputState();
