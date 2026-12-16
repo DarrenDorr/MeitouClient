@@ -6,6 +6,27 @@ namespace Meitou.Tests.Input;
 public sealed class AshlandsOccluderFadeTests
 {
     static readonly Fade.Scope Actor = new(1, 2);
+
+    [Fact]
+    public void Renderer_weight_only_affects_exact_eligible_placement()
+    {
+        var weights = new Dictionary<string, float> { ["crate-1"] = .25f };
+        Assert.Equal(.2f, Meitou.Game.Rendering.Objects.WorldObjectRenderer.AshlandsDrawWeight(.8f, "crate-1", weights, true));
+        Assert.Equal(.8f, Meitou.Game.Rendering.Objects.WorldObjectRenderer.AshlandsDrawWeight(.8f, "crate-2", weights, true));
+        Assert.Equal(.8f, Meitou.Game.Rendering.Objects.WorldObjectRenderer.AshlandsDrawWeight(.8f, "crate-1", weights, false));
+    }
+
+    [Fact]
+    public void Renderer_weight_rejects_nonfinite_and_clamps_invalid_opacity()
+    {
+        var weights = new Dictionary<string, float> { ["crate"] = float.NaN };
+        Assert.Equal(1f, Meitou.Game.Rendering.Objects.WorldObjectRenderer.AshlandsDrawWeight(1f, "crate", weights, true));
+        weights["crate"] = -1;
+        Assert.Equal(.25f, Meitou.Game.Rendering.Objects.WorldObjectRenderer.AshlandsDrawWeight(1f, "crate", weights, true));
+        weights["crate"] = 2;
+        Assert.Equal(1f, Meitou.Game.Rendering.Objects.WorldObjectRenderer.AshlandsDrawWeight(1f, "crate", weights, true));
+    }
+
     [Fact]
     public void Only_confirmed_eligible_instance_fades_and_restores()
     {
