@@ -49,6 +49,7 @@ static class KeyMap
         SilkKey.Escape => EngineKey.Escape,
         SilkKey.Tab => EngineKey.Tab,
         SilkKey.PrintScreen => EngineKey.PrintScreen,
+        SilkKey.CapsLock => EngineKey.CapsLock,
         SilkKey.Backspace => EngineKey.Backspace,
         SilkKey.PageUp => EngineKey.PageUp,
         SilkKey.PageDown => EngineKey.PageDown,
