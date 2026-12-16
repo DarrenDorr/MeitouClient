@@ -209,6 +209,83 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     bool _windowFocused = true;
 
+    // Experimental window adapter. The geometry provider must be supplied explicitly
+    // by an admitted host; ordinary builds do not enable this switch automatically.
+    Func<Vector3, Vector3, float?>? _ashlandsClearance;
+    WorldSession? _ashlandsSession;
+    long _ashlandsWindowEpoch;
+    bool _ashlandsRequested, _ashlandsMouseCaptured;
+    readonly HashSet<EngineButton> _ashlandsConsumedButtons = [];
+
+    internal void EnableAshlandsWindowControl(Func<Vector3, Vector3, float?> clearance)
+    {
+        ArgumentNullException.ThrowIfNull(clearance);
+        if (_ashlandsClearance is not null) throw new InvalidOperationException("RPG window adapter already enabled");
+        _ashlandsClearance = clearance;
+    }
+
+    AshlandsRpgController.Frame AshlandsWindowFrame()
+    {
+        bool eligible = _ashlandsClearance is not null && !_headless && _window is not null
+            && _mice.Count == 1 && _windowFocused
+            && host.Session is WorldSession local && !local.Simulation.IsPaused
+            && !host.GameOptions.Server && host.Replica is null && host.ServerHub is null
+            && !host.GameOptions.NoPopulation && !host.TitleScreen.TitleVisible && !host.Transitions.Covered
+            && host.Transitions.SkyArrival is null && !host.Duel.IsDuel && !host.Battle.IsBattle
+            && !_photo.Active && !_cinemaHolds && !_cinema.Playing && !_cinema.Recording
+            && !_cinema.EditorVisible && !_tour.Active && !host.InteriorEditorHost.InteriorEditorOpen
+            && !host.DebugMenu.DebugMenuOpen && !host.DebugMenu.InspectorMenuOpen
+            && host.Sandbox.SandboxPicker?.Open != true && !TextFieldFocused()
+            && !host.Player.ModalOpen && !host.Player.UiCapturesPointer
+            && !host.Player.Build.Active && !host.Player.WorldMap.MapShown
+            && !host.Player.InventoryWindows.AnyInventoryWindowOpen();
+        CharacterId? actor = null;
+        if (eligible && host.Player.SelectedIds() is { Count: 1 } selected) actor = selected[0];
+        return new(_ashlandsRequested, eligible && actor is not null, actor);
+    }
+
+    bool AshlandsWindowOwnsInput => _ashlandsRequested && _ashlandsSession == host.Session
+        && _ashlandsWindowEpoch == host.Session.Epoch && AshlandsWindowFrame().Eligible;
+
+    static bool AshlandsMovementKey(EngineKey key) => key is
+        EngineKey.W or EngineKey.A or EngineKey.S or EngineKey.D
+        or EngineKey.LeftShift or EngineKey.RightShift or EngineKey.LeftControl
+        or EngineKey.RightControl or EngineKey.CapsLock;
+
+    void RefreshAshlandsWindow()
+    {
+        if (_ashlandsClearance is null) return;
+        if (_ashlandsSession != host.Session || _ashlandsSession?.Epoch != _ashlandsWindowEpoch)
+        {
+            // WorldSession detaches on replacement; old sessions are disposed by
+            // their owner. Never call an old controller with the new world's id.
+            if (_ashlandsSession is not null) _ashlandsRequested = false;
+            _ashlandsSession = null;
+        }
+        if (_ashlandsRequested && _ashlandsSession is null
+            && host.Session is WorldSession local && AshlandsWindowFrame().Eligible)
+        {
+            local.AttachAshlandsController(AshlandsWindowFrame, _ashlandsClearance);
+            _ashlandsSession = local;
+            _ashlandsWindowEpoch = local.Epoch;
+            host.Session.Input.ReleaseAll();
+            _lastMouse = null;
+        }
+    }
+
+    void UpdateAshlandsCursor()
+    {
+        bool capture = AshlandsWindowOwnsInput && host.Session.Camera.IsAshlands;
+        if (capture == _ashlandsMouseCaptured) return;
+        _ashlandsMouseCaptured = capture;
+        _lastMouse = null; // discard the cursor warp/first delta after handoff
+        _orbitAnchor = null;
+        _itemLabelGrab?.Update(false);
+        if (_mice.FirstOrDefault() is { } mouse)
+            mouse.Cursor.CursorMode = _windowCursor = capture
+                ? Silk.NET.Input.CursorMode.Disabled : Silk.NET.Input.CursorMode.Normal;
+    }
+
     /// <summary>
     /// Silk raises KeyDown once per press (no OS key repeat), so a held erase or caret key in a text field repeats here: after 0.5 s, then 30 times a
     /// second (the Windows defaults). Typed characters already repeat through KeyChar.
@@ -1018,7 +1095,22 @@ sealed class GameLoop(GameHost host)
             host.Loader.Screen?.SkipSplash();
             return;
         }
-        if (ModalKey(keyboard, k) || ChordKey(keyboard, k) || PhotoKey(keyboard, k) || InterfaceKey(keyboard, k)) return;
+        if (ModalKey(keyboard, k)) return;
+        // Provisional experimental binding; modal and text UI take precedence.
+        if (_ashlandsClearance is not null && k == SilkKey.F1 && CtrlDown(keyboard)
+            && !TextFieldFocused() && !host.Player.ModalOpen
+            && (_ashlandsRequested || AshlandsWindowFrame().Eligible))
+        {
+            _ashlandsRequested = !_ashlandsRequested;
+            host.Session.Input.SetKey(EngineKey.F1, false);
+            return;
+        }
+        if (AshlandsWindowOwnsInput && KeyMap.Map(k) is { } ownedKey && AshlandsMovementKey(ownedKey))
+        {
+            host.Session.Input.SetKey(ownedKey, true);
+            return;
+        }
+        if (ChordKey(keyboard, k) || PhotoKey(keyboard, k) || InterfaceKey(keyboard, k)) return;
         if (KeyMap.Map(k) is { } uiKey && host.Player.UiKey(uiKey, CtrlDown(keyboard), _shiftDown)) return;
         GameKey(keyboard, k);
     }
@@ -1188,6 +1280,13 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void GameKey(Silk.NET.Input.IKeyboard keyboard, SilkKey k)
     {
+        if (AshlandsWindowOwnsInput)
+        {
+            // The interface already had first refusal. Do not also dispatch native
+            // synchronous gameplay hotkeys or sandbox actions during RPG.
+            if (KeyMap.Map(k) is { } key) host.Session.Input.SetKey(key, true);
+            return;
+        }
         bool ctrl = CtrlDown(keyboard);
         if (k == SilkKey.KeypadDivide && !host.Duel.IsDuel)
         {
@@ -1290,6 +1389,11 @@ sealed class GameLoop(GameHost host)
         mouse.MouseMove += OnMouseMove;
         mouse.Scroll += (m, wheel) =>
         {
+            if (AshlandsWindowOwnsInput && _ashlandsMouseCaptured)
+            {
+                host.Session.Input.AddWheel(wheel.Y);
+                return;
+            }
             if (host.Transitions.Covered || PanelLive() && _panel?.Scroll(wheel.Y) == true) return;
             if (_photo.Active)
             {
@@ -1317,6 +1421,11 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void PointerDown(EngineButton? physical, Vector2 at)
     {
+        if (AshlandsWindowOwnsInput && _ashlandsMouseCaptured)
+        {
+            if (physical is { } reserved) _ashlandsConsumedButtons.Add(reserved);
+            return; // interaction and combat remain separate phases
+        }
         if (physical is { } down) host.Session.Input.SetPointer(down, true);
         if (_photo.Active)
         {
@@ -1394,6 +1503,7 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void PointerUp(EngineButton? physical, Vector2 at)
     {
+        if (physical is { } consumed && _ashlandsConsumedButtons.Remove(consumed)) return;
         if (physical is { } up) host.Session.Input.SetPointer(up, false);
         if (_photo.Active)
         {
@@ -1428,6 +1538,13 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void OnMouseMove(Silk.NET.Input.IMouse m, Vector2 p)
     {
+        if (_ashlandsMouseCaptured)
+        {
+            if (AshlandsWindowOwnsInput && _lastMouse is { } previous)
+                host.Session.Input.AddMouseDelta(p.X - previous.X, p.Y - previous.Y);
+            _lastMouse = p;
+            return;
+        }
         UpdateItemLabelGrab(m, Pixels(p));
         if (_orbitAnchor is not null)
         {
@@ -1516,6 +1633,7 @@ sealed class GameLoop(GameHost host)
         _last = now;
         double frameDt = BeginFrameTime(dt);
         AdvanceWorld(frameDt);
+        UpdateAshlandsCursor();
         MoveCamera(dt);
         host.AgentChannel.PollControl();
         string? takeFile = _cinema.TakeFrame();
@@ -1616,6 +1734,7 @@ sealed class GameLoop(GameHost host)
         }
 
         host.CameraSync.UpdateLoadingPause();
+        RefreshAshlandsWindow();
         // The opt-in local controller releases ownership even on a covered
         // frame that will not advance the session. Normal RTS is unchanged.
         if (host.Session is WorldSession localSession) localSession.RefreshAshlandsController();
@@ -1716,7 +1835,7 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void KeepEyeAboveGround()
     {
-        if (host.Transitions.SkyArrival is not null || host.TitleScreen.TitleVisible || !(_tour.Active || !host.Session.Camera.IsFree && !_cinemaHolds)) return;
+        if (host.Session.Camera.IsAshlands || host.Transitions.SkyArrival is not null || host.TitleScreen.TitleVisible || !(_tour.Active || !host.Session.Camera.IsFree && !_cinemaHolds)) return;
         var eye = host.Camera.Eye;
         float shortfall = host.Session.Camera.EyeGroundAt(eye.X, eye.Z, eye.Y) + Data.World.KenshiCamera.EyeClearance(host.Camera.Distance) - eye.Y;
         // Over a hair only: at the clearance's edge the ground read under the eye wavers by a few ten-thousandths frame to frame, and lifting by
@@ -1734,6 +1853,11 @@ sealed class GameLoop(GameHost host)
     FramePointer PreparePointer(string? takeFile)
     {
         var pointerMouse = _mice.FirstOrDefault();
+        if (_ashlandsMouseCaptured)
+        {
+            var size = FramebufferSizeNow();
+            return new FramePointer(pointerMouse, new Vector2(size.X * .5f, size.Y * .5f), false, true);
+        }
         FeedHeadlessMouse();
         host.DevConsoleHost.PumpPendingSay();
         StepControlPointer();
@@ -2178,7 +2302,7 @@ sealed class GameLoop(GameHost host)
         if (_overlay is null || pointer.Mouse is not { } pointerMouse) return;
         bool freeLook = pointer.FreeLook;
         bool byWindow = _frameGen is { Wanted: true } && !host.Config.HardwareMouse && !freeLook;
-        var cursorMode = _orbitAnchor is not null ? Silk.NET.Input.CursorMode.Disabled
+        var cursorMode = _ashlandsMouseCaptured || _orbitAnchor is not null ? Silk.NET.Input.CursorMode.Disabled
             : (host.Config.HardwareMouse || byWindow) && !freeLook ? Silk.NET.Input.CursorMode.Normal : Silk.NET.Input.CursorMode.Hidden;
         if (cursorMode != _windowCursor) pointerMouse.Cursor.CursorMode = _windowCursor = cursorMode;
         string pointerName = pointer.OverWorld && !_photo.Active ? host.Player.PointerPanel.PointerName : "arrow";
