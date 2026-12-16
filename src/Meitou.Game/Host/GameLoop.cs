@@ -268,7 +268,7 @@ sealed class GameLoop(GameHost host)
             local.AttachAshlandsController(AshlandsWindowFrame, _ashlandsClearance);
             _ashlandsSession = local;
             _ashlandsWindowEpoch = local.Epoch;
-            host.Session.Input.ReleaseAll();
+            // Retain real held keys; the router must see their release, not a fabricated neutral tick.
             _lastMouse = null;
         }
     }
@@ -1284,7 +1284,7 @@ sealed class GameLoop(GameHost host)
         {
             // The interface already had first refusal. Do not also dispatch native
             // synchronous gameplay hotkeys or sandbox actions during RPG.
-            if (KeyMap.Map(k) is { } key) host.Session.Input.SetKey(key, true);
+            if (KeyMap.Map(k) is { } rpgKey) host.Session.Input.SetKey(rpgKey, true);
             return;
         }
         bool ctrl = CtrlDown(keyboard);
