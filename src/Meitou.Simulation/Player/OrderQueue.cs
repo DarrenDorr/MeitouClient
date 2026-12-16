@@ -367,6 +367,9 @@ public static class PlayerOrders
     /// </summary>
     public static OrderCheck Give(World world, int slot, OrderEntry order, bool queued, bool show = true)
     {
+        // Reject a competing order before changing the queue or movement centre.
+        if (world.AshlandsOwns(slot) && !order.Interrupts && !order.Forced)
+            return OrderCheck.Blocked();
         var cold = world.Characters.Cold(slot)!;
         var q = cold.OrderQueue;
         // A queue loaded and not restored yet (OrderSave.Restore) is the second list's: a queued order keeps it, any other empties it with the queue.
