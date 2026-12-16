@@ -404,6 +404,7 @@ public static class Orders
                 foreach (var id in world.Ordered(set, set.Characters))
                 {
                     if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+                    if (world.AshlandsOwns(slot) && (set.Order & CharacterOrders.Sneak) != 0) continue;
                     on ??= (cold.Orders & set.Order) == 0;
                     if ((set.Order & CharacterOrders.Sneak) != 0 && on.Value) SneakOn(cold);
                     cold.Orders = on.Value ? cold.Orders | set.Order : cold.Orders & ~set.Order;
@@ -423,12 +424,14 @@ public static class Orders
                 int step = speed.Step;
                 foreach (var id in targets)
                     if (table.TryResolveNext(id, out int s)
+                        && !world.AshlandsOwns(s)
                         && table.Cold(s) is { IsPlayer: true, Medical: { StayingLow: true, Crawling: false } stayLow }
                         && stayLow.Prone)
                         step = 0;
                 foreach (var id in targets)
                 {
                     if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+                    if (world.AshlandsOwns(slot)) continue;
                     // The lead's mode is the one shown, even when the lead is the one staying low.
                     mode ??= ((cold.RunSpeed + step) % SpeedMode.Count + SpeedMode.Count) % SpeedMode.Count;
                     // One staying low (not crippled) stands up instead of changing speed (setStandingOrder 0, 1, 2, 16); a Group order still
