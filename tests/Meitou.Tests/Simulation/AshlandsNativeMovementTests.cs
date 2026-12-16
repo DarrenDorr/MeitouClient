@@ -133,6 +133,25 @@ public sealed class AshlandsNativeMovementTests
         Assert.False(unloaded.TryAshlandsLocalTarget(new Vector3(0,300,0), Vector2.UnitX, 1, out _));
     }
 
+    [Fact]
+    public void Tight_corner_keeps_short_visible_prefix_and_allows_reverse()
+    {
+        using var world = new SimWorld(new WorldSettings(), new ShortCorridor());
+        var from = new Vector3(0, 300, 0);
+        Assert.True(world.TryAshlandsLocalTarget(from, Vector2.UnitX, 1, out var ahead));
+        Assert.Equal(new Vector3(4,300,0), ahead);
+        Assert.True(world.TryAshlandsLocalTarget(from, -Vector2.UnitX, 1, out var back, 12));
+        Assert.Equal(new Vector3(-12,300,0), back);
+    }
+
+    sealed class ShortCorridor : IWalkability
+    {
+        public float GroundHeight(float x, float z) => 300;
+        public bool IsWalkable(float x, float z) => true;
+        public PathResult FindPath(Vector3 from, Vector3 to) => new([from, to]);
+        public bool LineOfSight(Vector3 from, Vector3 to) => to.X <= 4;
+    }
+
     sealed class TestSurface(bool unloaded) : IWalkability
     {
         public float GroundHeight(float x, float z) => 300;
