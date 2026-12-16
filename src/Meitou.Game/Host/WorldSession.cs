@@ -55,6 +55,13 @@ public sealed class WorldSession : ClientSession
         _ashlands.Refresh();
     }
 
+    internal void SuspendAshlandsForSave()
+    {
+        if (_ashlands is null) return;
+        EnsureNotRunning();
+        _ashlands.SuspendForSave();
+    }
+
     internal void DetachAshlandsController()
     {
         if (_ashlands is null) return;
