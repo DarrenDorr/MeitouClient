@@ -2204,7 +2204,7 @@ public sealed partial class World : IDisposable
         ("characters", static (World w, ref StateHasher h) => w.Characters.Hash(ref h)),
         ("squads", static (World w, ref StateHasher h) => w.Squads.Hash(ref h)),
         ("platoons", static (World w, ref StateHasher h) => w.Platoons.Hash(ref h)),
-        ("player", static (World w, ref StateHasher h) => w.Players.Hash(ref h)),
+        ("player", static (World w, ref StateHasher h) => { w.Players.Hash(ref h); w.HashAshlands(ref h); }),
 
         // only once a unique is tracked
         ("uniques", static (World w, ref StateHasher h) => { if (w.Uniques.Count > 0) w.Uniques.Hash(ref h); }),
