@@ -64,15 +64,36 @@ public sealed class AshlandsSessionControllerTests
     }
 
     [Fact]
-    public void Missing_camera_clearance_does_not_acquire_actor()
+    public void Missing_camera_clearance_keeps_manual_owner_without_unvalidated_camera()
     {
         using var session = Session();
         var actor = Spawn(session);
         session.AttachAshlandsController(() => new(true, true, actor), (_, _) => null);
         session.Tick();
         session.Tick();
-        Assert.Null(session.World.AshlandsOwner);
+        Assert.Equal(actor, session.World.AshlandsOwner!.Value.Actor);
         Assert.False(session.Camera.IsAshlands);
+    }
+
+    [Fact]
+    public void Losing_and_recovering_clearance_does_not_release_actor()
+    {
+        using var session = Session();
+        var actor = Spawn(session);
+        bool clear = true;
+        session.AttachAshlandsController(() => new(true, true, actor),
+            (a,b) => clear ? Vector3.Distance(a,b) : null);
+        session.Tick();
+        session.Tick();
+        Assert.True(session.Camera.IsAshlands);
+        clear = false;
+        session.Tick();
+        Assert.False(session.Camera.IsAshlands);
+        Assert.Equal(actor, session.World.AshlandsOwner!.Value.Actor);
+        clear = true;
+        session.Tick();
+        Assert.True(session.Camera.IsAshlands);
+        Assert.Equal(actor, session.World.AshlandsOwner!.Value.Actor);
     }
 
     [Fact]
