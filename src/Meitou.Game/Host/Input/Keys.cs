@@ -377,6 +377,8 @@ public enum Key
     /// The numeric keypad's - (NUM-, the build map's second key for tilt, docs/game/ui-input.md section 4).
     /// </summary>
     KeypadSubtract,
+    /// <summary>Physical Caps Lock key (appended to preserve existing key numbers).</summary>
+    CapsLock,
 }
 
 /// <summary>
