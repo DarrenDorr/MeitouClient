@@ -295,6 +295,27 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// </summary>
     public float AppearFade;
 
+    // Experimental frame-local placement override, supplied only by a verified
+    // RPG occluder query. This is coverage dithering through the native LOD
+    // weight, not a material alpha mutation or a collision/visibility flag.
+    IReadOnlyDictionary<string, float> _ashlandsOccluderWeights =
+        new Dictionary<string, float>(StringComparer.Ordinal);
+
+    internal void SetAshlandsOccluderWeights(IReadOnlyDictionary<string, float>? weights)
+    {
+        var next = new Dictionary<string, float>(StringComparer.Ordinal);
+        if (weights is not null)
+            foreach (var pair in weights.OrderBy(p => p.Key, StringComparer.Ordinal).Take(32))
+                if (!string.IsNullOrWhiteSpace(pair.Key) && float.IsFinite(pair.Value))
+                    next[pair.Key] = Math.Clamp(pair.Value, .25f, 1f);
+        _ashlandsOccluderWeights = next;
+    }
+
+    internal static float AshlandsDrawWeight(float native, string placementId,
+        IReadOnlyDictionary<string, float> weights, bool eligible)
+        => eligible && weights.TryGetValue(placementId, out float factor) && float.IsFinite(factor)
+            ? native * Math.Clamp(factor, .25f, 1f) : native;
+
     /// <summary>
     /// <see cref="AppearFade"/> in the game (Engine choice: the original shows a streamed object at once).
     /// </summary>
@@ -2508,6 +2529,12 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
             return;
         }
         float w = ObjectRanges.EdgeWeight(value, limit, Math.Clamp(limit * 0.1f, 50, 1500)) * AppearWeight(inst, now);
+        // Restrict this first slice to real placed items and building parts in
+        // the colour pass. Terrain-mode meshes, shadows and construction keep
+        // native handling. No parent-key or shared-material lookup.
+        w = AshlandsDrawWeight(w, inst.Placed.PlacementId, _ashlandsOccluderWeights,
+            !_depthPass && !inst.TerrainMode && !UnderConstruction(inst)
+            && inst.Placed.Kind is PlacedKind.Item or PlacedKind.BuildingPart);
         if (w <= 0) return;
         // a far shadow cascade: no finer a level than ShadowLod.ObjectLodFloor; a farm plant always at its finest (the game's farm batch has
         // no levels)
