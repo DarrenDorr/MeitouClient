@@ -209,6 +209,13 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
                 return;
             }
 
+            if (request.Source == TaskSource.AshlandsManual)
+            {
+                // The local RPG adapter already validated the near-height surface.
+                // Do not search a ring of nearby floors again or treat it as an RTS order.
+                GoToAt(table, slot, request.Point, request.Mode ?? MoveStart.Start(cold));
+                return;
+            }
             GoToFloor(world, slot, request.Point, request.Mode ?? MoveStart.Start(cold));
             cold.OrderMove = request.Row == TaskType.MoveCusOrdered;
             return;
@@ -475,7 +482,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         var slots = new List<int>();
         foreach (var id in world.Ordered(follow, follow.Characters))
-            if (table.TryResolveNext(id, out int s)) slots.Add(s);
+            if (table.TryResolveNext(id, out int s) && !world.AshlandsOwns(s)) slots.Add(s);
 
         if (!follow.Guard && world.SystemOf<Player.PlayerSystem>() is null && world.Players.SeatOf(follow) is { } seat)
             Player.OrderGiver.AssignSpeedGroup(world, seat, slots);
@@ -2527,7 +2534,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         // The move helper sets mode 2 after the mover's own on every update while its threat test holds, for a player character too
         // (FUN_1405c68a0, Verified; Observed in the original for a player character on a move order; docs/game/pathfinding.md "Running after
         // a moving target"). A group walker keeps its group's cap: the setter gives modes 2 and 3 the same 999.
-        if (mode < SpeedMode.Free && cold.ModeOverride is null && Ai.MoveThreat.Runs(world, i, n.Task, cold)) mode = SpeedMode.Free;
+        if (mode < SpeedMode.Free && cold.ModeOverride is null
+            && cold.Running?.Source != TaskSource.AshlandsManual && Ai.MoveThreat.Runs(world, i, n.Task, cold)) mode = SpeedMode.Free;
 
         float top = n.MaxSpeed;
         float desired = cold.SpeedOverride > 0
