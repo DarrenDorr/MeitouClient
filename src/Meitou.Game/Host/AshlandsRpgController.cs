@@ -34,6 +34,7 @@ internal sealed class AshlandsRpgController
         _frame = frame;
         _clearance = clearance;
         _epoch = session.Epoch;
+        _sequence = session.World.AshlandsLastInputSequence;
     }
 
     static AshlandsRpgInput.ActorScope Scope(long epoch, CharacterId actor) =>
@@ -81,6 +82,7 @@ internal sealed class AshlandsRpgController
             || !_session.World.TryAcquireAshlands(_epoch, actor))
         {
             Release();
+            _input.Update(TickInput.None, f.Requested, false, null);
             return null;
         }
         _owned = actor;
@@ -106,6 +108,7 @@ internal sealed class AshlandsRpgController
         {
             Release();
             _session.Camera.EndAshlands();
+            _input.Update(TickInput.None, f.Requested, false, null);
         }
         _prepared = false;
     }
@@ -117,7 +120,7 @@ internal sealed class AshlandsRpgController
     internal void Refresh()
     {
         var f = _frame();
-        if (!Eligible(f) || _owned != f.Actor)
+        if (!Eligible(f) || (_owned is not null && _owned != f.Actor))
         {
             Release();
             _session.Camera.EndAshlands();
