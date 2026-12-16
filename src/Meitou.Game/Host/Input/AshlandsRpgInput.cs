@@ -67,7 +67,6 @@ internal sealed class AshlandsRpgInput
             float y = (raw.IsDown(Key.W) ? 1 : 0) - (raw.IsDown(Key.S) ? 1 : 0);
             var move = new Vector2(x, y);
             if (move.LengthSquared() > 1) move = Vector2.Normalize(move);
-            bool ctrl = raw.IsDown(Key.LeftControl) || raw.IsDown(Key.RightControl);
             bool ctrlEdge = raw.WasPressed(Key.LeftControl) || raw.WasPressed(Key.RightControl);
             // If both Ctrl keys are involved, require one fresh single-key press;
             // pressing the second while the first is held must not toggle again.
