@@ -27,7 +27,11 @@ public sealed partial class World
         if (_ashlandsControl.Owner is not null || !TryAshlandsInterrupt(actor)) return false;
         var result = _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, true, true,
             AshlandsManualControl.Intent.None));
-        if (result.Accepted) _ashlandsEpoch = epoch;
+        if (result.Accepted)
+        {
+            _ashlandsEpoch = epoch;
+            ResetAshlandsMovement();
+        }
         return result.Accepted;
     }
 
@@ -36,11 +40,27 @@ public sealed partial class World
         if (Characters.Phase != TablePhase.Outside) return false;
         var scope = new AshlandsManualControl.Scope(epoch, actor);
         if (_ashlandsControl.Owner != scope) return false;
-        var result = _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, false, false,
-            AshlandsManualControl.Intent.None));
-        if (Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold)
-            DecisionSystem.Request(cold);
-        return result.Accepted;
+        Characters.BeginTick();
+        Characters.Phase = TablePhase.Inputs;
+        try
+        {
+            if (Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold)
+            {
+                // While the old scope is still owned, end only its manual movement.
+                // If a mandatory body task replaced it, do not end that task.
+                if (AshlandsOwns(slot)) StopAshlandsOwnedMove(slot);
+                DecisionSystem.Request(cold);
+            }
+            var result = _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, false, false,
+                AshlandsManualControl.Intent.None));
+            ResetAshlandsMovement();
+            return result.Accepted;
+        }
+        finally
+        {
+            Characters.Phase = TablePhase.Outside;
+            Characters.EndTick();
+        }
     }
 
     // Pure own-slot read. Body orders must continue to progress; regular task starts
@@ -75,6 +95,7 @@ public sealed partial class World
         h.Add(epoch);
         h.Add(_ashlandsSequence);
         h.Add(_ashlandsControl.Owner.HasValue ? 1 : 0);
+        HashAshlandsMovement(ref h);
         if (_ashlandsControl.Owner is not { } owner) return;
         h.Add(owner.Actor.Slot);
         h.Add(owner.Actor.Generation);
