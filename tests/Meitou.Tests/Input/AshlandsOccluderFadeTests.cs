@@ -8,6 +8,36 @@ public sealed class AshlandsOccluderFadeTests
     static readonly Fade.Scope Actor = new(1, 2);
 
     [Fact]
+    public void Visibility_samples_merge_exact_ids_and_deduplicate()
+    {
+        var eye = System.Numerics.Vector3.Zero;
+        System.Numerics.Vector3[] targets = [new(0, 12, 50), new(0, 25, 50), new(0, 38, 50)];
+        var hits = Fade.CollectStaticHits(eye, targets,
+            (_, target) => target.Y < 30 ? ["box-1", "box-1", ""] : ["wall-2"]);
+        Assert.NotNull(hits);
+        Assert.Equal(2, hits!.Count);
+        Assert.Contains("box-1", hits);
+        Assert.Contains("wall-2", hits);
+    }
+
+    [Fact]
+    public void One_unavailable_sample_discards_incomplete_batch()
+    {
+        System.Numerics.Vector3[] targets = [new(0, 12, 50), new(0, 25, 50)];
+        Assert.Null(Fade.CollectStaticHits(System.Numerics.Vector3.Zero, targets,
+            (_, target) => target.Y == 12 ? ["box-1"] : null));
+    }
+
+    [Fact]
+    public void No_positive_hit_is_empty_only_for_supported_query_domain()
+    {
+        System.Numerics.Vector3[] targets = [new(0, 25, 50)];
+        Assert.Empty(Fade.CollectStaticHits(System.Numerics.Vector3.Zero, targets, (_, _) => [])!);
+        Assert.Null(Fade.CollectStaticHits(System.Numerics.Vector3.Zero, [], (_, _) => ["unused"]));
+    }
+
+
+    [Fact]
     public void Renderer_weight_only_affects_exact_eligible_placement()
     {
         var weights = new Dictionary<string, float> { ["crate-1"] = .25f };
