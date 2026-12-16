@@ -170,7 +170,8 @@ public static class OrderGiver
         var table = world.Characters;
         var slots = new List<int>();
         foreach (var id in world.Ordered(command, ordered))
-            if (table.TryResolveNext(id, out int s) && table.Cold(s) is { IsPlayer: true }) slots.Add(s);
+            if (table.TryResolveNext(id, out int s) && !world.AshlandsOwns(s)
+                && table.Cold(s) is { IsPlayer: true }) slots.Add(s);
 
         AssignSpeedGroup(world, seat, slots);
     }
@@ -191,7 +192,7 @@ public static class OrderGiver
 
         foreach (int s in slots)
         {
-            if (table.Cold(s) is not { IsPlayer: true } c) continue;
+            if (world.AshlandsOwns(s) || table.Cold(s) is not { IsPlayer: true } c) continue;
 
             players++;
             grouping |= c.RunSpeed == SpeedMode.Group || c.SpeedGroup >= 0;
@@ -207,7 +208,7 @@ public static class OrderGiver
 
         int key = seat.TakeSpeedGroup();
         foreach (int s in slots)
-            if (table.Cold(s) is { IsPlayer: true } c) c.SpeedGroup = key;
+            if (!world.AshlandsOwns(s) && table.Cold(s) is { IsPlayer: true } c) c.SpeedGroup = key;
     }
 
     /// <summary>
