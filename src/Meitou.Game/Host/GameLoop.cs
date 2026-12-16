@@ -275,7 +275,8 @@ sealed class GameLoop(GameHost host)
 
     void UpdateAshlandsCursor()
     {
-        bool capture = AshlandsWindowOwnsInput && host.Session.Camera.IsAshlands;
+        bool capture = AshlandsWindowOwnsInput && host.Session is WorldSession local
+            && local.World.AshlandsOwner is { } owner && owner.Epoch == local.Epoch;
         if (capture == _ashlandsMouseCaptured) return;
         _ashlandsMouseCaptured = capture;
         _lastMouse = null; // discard the cursor warp/first delta after handoff
