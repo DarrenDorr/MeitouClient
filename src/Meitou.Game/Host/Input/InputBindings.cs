@@ -940,7 +940,10 @@ public sealed class InputBindings
         var state = new ActionState(input, _mod?.Actions.Count ?? 0);
         foreach (var action in Enum.GetValues<InputAction>())
             if (!ashlands || !AshlandsReserved(action)) ResolveOne(state, input, action);
-        if (_mod is not null)
+        // Arbitrary mod callbacks have no declared RPG command ownership yet.
+        // Suspend their gameplay key actions while RPG owns or drains input.
+        // RTS resolution and non-key mod simulation are unchanged.
+        if (!ashlands && _mod is not null)
         {
             foreach (var action in _mod.Actions) ResolveOne(state, input, action.Action);
         }
