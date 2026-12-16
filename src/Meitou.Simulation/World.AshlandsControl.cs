@@ -8,6 +8,71 @@ namespace Meitou.Simulation;
 
 public sealed partial class World
 {
+    readonly AshlandsManualControl _ashlandsControl = new();
+    long _ashlandsSequence;
+
+    internal AshlandsManualControl.Scope? AshlandsOwner => _ashlandsControl.Owner;
+
+    /// <summary>Acquire idle manual ownership after the local session settles tick-ahead.
+    /// This first slice does not issue movement or accept interaction/combat intents.</summary>
+    internal bool TryAcquireAshlands(long epoch, CharacterId actor)
+    {
+        if (Characters.Phase != TablePhase.Outside || Settings.Server is not null
+            || Players.Seats.Count != 1 || epoch < 0) return false;
+        var scope = new AshlandsManualControl.Scope(epoch, actor);
+        if (_ashlandsControl.Owner == scope) return AshlandsInterruptible(actor, out _);
+        // The host must explicitly release an old scope before selecting a new actor.
+        if (_ashlandsControl.Owner is not null || !TryAshlandsInterrupt(actor)) return false;
+        return _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, true, true,
+            AshlandsManualControl.Intent.None)).Accepted;
+    }
+
+    internal bool ReleaseAshlands(long epoch, CharacterId actor)
+    {
+        if (Characters.Phase != TablePhase.Outside) return false;
+        var scope = new AshlandsManualControl.Scope(epoch, actor);
+        if (_ashlandsControl.Owner != scope) return false;
+        var result = _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, false, false,
+            AshlandsManualControl.Intent.None));
+        if (Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold)
+            DecisionSystem.Request(cold);
+        return result.Accepted;
+    }
+
+    // Pure own-slot read. Body orders must continue to progress; regular task starts
+    // are still rejected while the actor belongs to the lease.
+    internal bool AshlandsOwns(int slot)
+    {
+        if (_ashlandsControl.Owner is not { } owner || owner.Actor.Slot != slot
+            || Settings.Server is not null || Players.Seats.Count != 1) return false;
+        return Characters.TryResolveNext(owner.Actor, out int resolved) && resolved == slot
+            && Characters.Cold(slot) is { IsPlayer: true, DiedTick: < 0 } cold
+            && Players.Seat(0) is { } local && Players.OfCharacter(cold) == local.Faction;
+    }
+
+    internal bool AshlandsSuppressChooser(int slot)
+    {
+        if (!AshlandsOwns(slot)) return false;
+        var cold = Characters.Cold(slot)!;
+        return PlayerSideHold.Free(cold) && !DecisionSystem.Down(cold)
+            && cold.InSomething == default && cold.Carrying.IsNone
+            && !BodyOrders.Stumbles(cold, Tick)
+            && !cold.OrderQueue.Any(o => o.Interrupts || o.Forced)
+            && cold.Running?.Row is not (TaskType.GetUp or TaskType.GetOutOfBed
+                or TaskType.Aoeu or TaskType.StumbleTaskForced);
+    }
+
+    internal static bool AshlandsBodyRow(TaskType row) =>
+        row is TaskType.GetUp or TaskType.GetOutOfBed or TaskType.Aoeu or TaskType.StumbleTaskForced;
+
+    void HashAshlands(ref StateHasher h)
+    {
+        if (_ashlandsControl.Owner is not { } owner) return;
+        h.Add(owner.Epoch);
+        h.Add(owner.Actor.Slot);
+        h.Add(owner.Actor.Generation);
+    }
+
     /// <summary>
     /// First native preemption primitive for local RPG acquisition. The session must
     /// settle tick-ahead, validate its epoch and local single-player mode, and call
@@ -42,7 +107,7 @@ public sealed partial class World
     bool AshlandsInterruptible(CharacterId actor, out int slot)
     {
         slot = -1;
-        if (Players.Seats.Count != 1 || Players.Seat(0) is not { } local
+        if (Settings.Server is not null || Players.Seats.Count != 1 || Players.Seat(0) is not { } local
             || !Characters.TryResolveNext(actor, out slot)
             || Characters.Cold(slot) is not { IsPlayer: true } cold
             || Players.OfCharacter(cold) != local.Faction
