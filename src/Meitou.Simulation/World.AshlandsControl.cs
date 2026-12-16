@@ -10,6 +10,7 @@ public sealed partial class World
 {
     readonly AshlandsManualControl _ashlandsControl = new();
     long _ashlandsSequence;
+    long? _ashlandsEpoch;
 
     internal AshlandsManualControl.Scope? AshlandsOwner => _ashlandsControl.Owner;
 
@@ -18,13 +19,16 @@ public sealed partial class World
     internal bool TryAcquireAshlands(long epoch, CharacterId actor)
     {
         if (Characters.Phase != TablePhase.Outside || Settings.Server is not null
-            || Players.Seats.Count != 1 || epoch < 0) return false;
+            || Players.Seats.Count != 1 || epoch < 0
+            || (_ashlandsEpoch is long bound && bound != epoch)) return false;
         var scope = new AshlandsManualControl.Scope(epoch, actor);
         if (_ashlandsControl.Owner == scope) return AshlandsInterruptible(actor, out _);
         // The host must explicitly release an old scope before selecting a new actor.
         if (_ashlandsControl.Owner is not null || !TryAshlandsInterrupt(actor)) return false;
-        return _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, true, true,
-            AshlandsManualControl.Intent.None)).Accepted;
+        var result = _ashlandsControl.Apply(epoch, new(++_ashlandsSequence, scope, true, true,
+            AshlandsManualControl.Intent.None));
+        if (result.Accepted) _ashlandsEpoch = epoch;
+        return result.Accepted;
     }
 
     internal bool ReleaseAshlands(long epoch, CharacterId actor)
@@ -67,8 +71,11 @@ public sealed partial class World
 
     void HashAshlands(ref StateHasher h)
     {
+        if (_ashlandsEpoch is not long epoch) return;
+        h.Add(epoch);
+        h.Add(_ashlandsSequence);
+        h.Add(_ashlandsControl.Owner.HasValue ? 1 : 0);
         if (_ashlandsControl.Owner is not { } owner) return;
-        h.Add(owner.Epoch);
         h.Add(owner.Actor.Slot);
         h.Add(owner.Actor.Generation);
     }
