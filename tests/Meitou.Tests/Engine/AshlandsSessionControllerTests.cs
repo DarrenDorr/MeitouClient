@@ -76,6 +76,28 @@ public sealed class AshlandsSessionControllerTests
     }
 
     [Fact]
+    public void Save_suspension_releases_manual_owner_and_requires_neutral_rearm()
+    {
+        using var session = Session();
+        var actor = Spawn(session);
+        session.AttachAshlandsController(() => new(true, true, actor), Clear);
+        session.Tick();
+        session.Tick();
+        Assert.Equal(actor, session.World.AshlandsOwner!.Value.Actor);
+        session.Input.SetKey(Key.W, true);
+        session.SuspendAshlandsForSave();
+        Assert.Null(session.World.AshlandsOwner);
+        Assert.False(session.Camera.IsAshlands);
+        session.Tick();
+        Assert.Null(session.World.AshlandsOwner);
+        session.Input.SetKey(Key.W, false);
+        session.Tick();
+        Assert.Null(session.World.AshlandsOwner);
+        session.Tick();
+        Assert.Equal(actor, session.World.AshlandsOwner!.Value.Actor);
+    }
+
+    [Fact]
     public void World_replacement_detaches_old_session_callbacks()
     {
         using var session = Session();
