@@ -47,7 +47,7 @@ internal sealed class AshlandsRpgInput
         }
 
         bool neutral = !OwnedKeys.Any(k => raw.IsDown(k) || raw.WasPressed(k))
-            && !raw.IsDown(MouseButton.Middle) && !raw.WasPressed(MouseButton.Middle)
+            && !Enum.GetValues<MouseButton>().Any(button => raw.IsDown(button) || raw.WasPressed(button))
             && !capsDown && !capsPressed;
 
         if (rpg)
