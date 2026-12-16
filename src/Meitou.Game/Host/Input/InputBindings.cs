@@ -920,15 +920,31 @@ public sealed class InputBindings
     /// <summary>
     /// Resolves one tick's input into actions; a key a chord took (<see cref="TakeChord"/>) counts for that chord only, and is let go once released.
     /// </summary>
-    public ActionState Resolve(TickInput input)
+    public ActionState Resolve(TickInput input) => ResolveCore(input, input, false);
+
+    // RPG reserves native camera/world command actions even when bound to alternate keys.
+    // Resolve physical chord lifetime against raw input, not the filtered view.
+    internal ActionState ResolveAshlands(TickInput raw, TickInput filtered) =>
+        ResolveCore(filtered, raw, true);
+
+    static bool AshlandsReserved(InputAction action) => action is
+        InputAction.MoveForward or InputAction.MoveBack or InputAction.MoveLeft or InputAction.MoveRight
+        or InputAction.MoveUp or InputAction.MoveDown or InputAction.RotateLeft or InputAction.RotateRight
+        or InputAction.PitchUp or InputAction.PitchDown or InputAction.ZoomIn or InputAction.ZoomOut
+        or InputAction.Orbit or InputAction.ToggleFreeCamera or InputAction.FocusCharacter
+        or InputAction.Select or InputAction.Command or InputAction.StopMovement
+        or InputAction.ToggleSneak or InputAction.CycleRunSpeed;
+
+    ActionState ResolveCore(TickInput input, TickInput physical, bool ashlands)
     {
         var state = new ActionState(input, _mod?.Actions.Count ?? 0);
-        foreach (var action in Enum.GetValues<InputAction>()) ResolveOne(state, input, action);
+        foreach (var action in Enum.GetValues<InputAction>())
+            if (!ashlands || !AshlandsReserved(action)) ResolveOne(state, input, action);
         if (_mod is not null)
         {
             foreach (var action in _mod.Actions) ResolveOne(state, input, action.Action);
         }
-        ReleaseChords(input);
+        ReleaseChords(physical);
         return state;
     }
 
