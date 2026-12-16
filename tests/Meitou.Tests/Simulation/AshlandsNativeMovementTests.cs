@@ -166,6 +166,34 @@ public sealed class AshlandsNativeMovementTests
         Assert.False(world.TryAshlandsLocalTarget(new Vector3(0,300,0), Vector2.UnitX, 1, out _));
     }
 
+    [Fact]
+    public void Manual_actor_can_reverse_after_contact_with_standing_npc_without_releasing_lease()
+    {
+        using var rig = new TaskStartTests.Rig(carrying: false);
+        // Away from the rig's original fight, use the actual native movement
+        // and contact systems, not a substitute crowd steering implementation.
+        var actor = rig.Add(2000, 2000, player: true);
+        var npc = rig.Add(2000, 1988, player: false);
+        rig.World.RunTicks(3);
+        Assert.True(rig.World.TryAcquireAshlands(8, actor));
+        for (int tick = 0; tick < 45; tick++)
+        {
+            var result = rig.World.ApplyAshlandsMovement(8, actor, tick, -Vector2.UnitY, false, false, false);
+            Assert.NotEqual(SimWorld.AshlandsMoveResult.Rejected, result);
+            rig.World.RunTick();
+        }
+        var turn = rig.World.Characters.Previous[actor.Slot].Position;
+        for (int tick = 45; tick < 105; tick++)
+        {
+            var result = rig.World.ApplyAshlandsMovement(8, actor, tick, Vector2.UnitY, false, false, false);
+            Assert.NotEqual(SimWorld.AshlandsMoveResult.Rejected, result);
+            rig.World.RunTick();
+        }
+        Assert.True(rig.World.Characters.Previous[actor.Slot].Position.Z > turn.Z + 2f);
+        Assert.True(rig.World.AshlandsOwns(actor.Slot));
+        Assert.False(rig.World.AshlandsOwns(npc.Slot));
+    }
+
     sealed class FurnitureEdge(bool blocked = false, bool unloaded = false, bool raised = false) : IWalkability
     {
         public float GroundHeight(float x, float z) => raised && x >= 2 ? 350 : 300;
