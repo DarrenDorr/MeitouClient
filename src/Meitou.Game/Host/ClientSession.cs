@@ -223,15 +223,29 @@ public abstract class ClientSession : ISessionView, IDisposable
 
     #region Control tick
 
+    // Opt-in host seam. Null preserves the original RTS path. The local host must
+    // install both callbacks together; no actor is controlled until it does.
+    internal Func<TickInput, AshlandsRpgInput.Route>? AshlandsRoute { get; set; }
+    internal Action<AshlandsRpgInput.Route>? AshlandsApply { get; set; }
+
+
     /// <summary>
     /// One control tick: the actions from the input (pause, speed), then the camera.
     /// </summary>
     public ActionState Tick()
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        var actions = Bindings.Resolve(Input.Consume());
+        var raw = Input.Consume();
+        var route = AshlandsRoute is { } routeInput && AshlandsApply is not null
+            ? (AshlandsRpgInput.Route?)routeInput(raw) : null;
+        var actions = route is { } routed && !ReferenceEquals(raw, routed.NativeInput)
+            ? Bindings.ResolveAshlands(raw, routed.NativeInput)
+            : Bindings.Resolve(raw);
         TakeClockActions(actions);
         Camera.Update((float)Ticks.TickSeconds, actions);
+        // Apply after the native camera tick, before other tick observers and before
+        // AdvanceSimulation. The adapter must recheck pause/actor validity here.
+        if (route is { } owned) AshlandsApply?.Invoke(owned);
         long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
         Ticked?.Invoke(actions);
         long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
