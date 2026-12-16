@@ -216,6 +216,58 @@ sealed class GameLoop(GameHost host)
     long _ashlandsWindowEpoch;
     bool _ashlandsRequested, _ashlandsMouseCaptured;
     readonly HashSet<EngineButton> _ashlandsConsumedButtons = [];
+    readonly AshlandsOccluderFade _ashlandsFade = new();
+    Rendering.Objects.WorldObjectRenderer? _ashlandsFadeRenderer;
+
+    // Positive-hit static placement slice, not the full camera collision query.
+    // Runs only after an explicitly installed RPG window adapter owns an actor.
+    // Use the current displayed camera after CameraSync, also during fallback.
+    void UpdateAshlandsOcclusion(float dt)
+    {
+        var renderer = host.ActiveObjects;
+        if (!ReferenceEquals(renderer, _ashlandsFadeRenderer))
+        {
+            _ashlandsFadeRenderer?.SetAshlandsOccluderWeights(null);
+            _ashlandsFade.Update(null, false, [], 0);
+            _ashlandsFadeRenderer = renderer;
+        }
+        if (renderer is null) return;
+        if (!AshlandsWindowOwnsInput || host.Session is not WorldSession local
+            || local.World.AshlandsOwner is not { } owner || owner.Epoch != local.Epoch
+            || !local.World.Characters.TryResolveNext(owner.Actor, out int slot))
+        {
+            _ashlandsFade.Update(null, false, [], 0);
+            renderer.SetAshlandsOccluderWeights(null);
+            return;
+        }
+
+        var scope = new AshlandsOccluderFade.Scope(owner.Epoch,
+            ((long)(uint)owner.Actor.Generation << 32) | (uint)owner.Actor.Slot);
+        var foot = local.World.Characters.Previous[slot].Position;
+        var eye = host.Camera.Eye;
+        // Provisional torso/head sample heights; exact posed character bounds
+        // should replace these before final acceptance.
+        Vector3[] samples = [foot + new Vector3(0, 12, 0),
+            foot + new Vector3(0, 25, 0), foot + new Vector3(0, 38, 0)];
+        float reach = samples.Max(p => Vector3.Distance(eye, p));
+        var walk = local.World.Walkability;
+        bool loaded = float.IsFinite(reach) && reach <= 400f;
+        if (loaded)
+        {
+            for (int i = 0; i <= 16; i++)
+            {
+                var point = Vector3.Lerp(eye, samples[1], i / 16f);
+                if (walk.AwaitsMesh(point.X, point.Z)) { loaded = false; break; }
+            }
+        }
+
+        var hits = loaded ? AshlandsOccluderFade.CollectStaticHits(eye, samples,
+            host.Player.Picking.AshlandsStaticOccluders) : null;
+        HashSet<string> drawable = hits is null ? [] : renderer.AshlandsDrawableOccluders(eye, reach, hits);
+        var weights = _ashlandsFade.Update(scope, hits is not null,
+            drawable.Select(id => new AshlandsOccluderFade.Occluder(id, true)), dt);
+        renderer.SetAshlandsOccluderWeights(weights);
+    }
 
     internal void EnableAshlandsWindowControl(Func<Vector3, Vector3, float?> clearance)
     {
@@ -1652,6 +1704,7 @@ sealed class GameLoop(GameHost host)
         if (host.Gpu.Reflection is { } reflection) reflection.Warm = warmPasses;
         host.Gpu.Sky.Clouds.Warm = warmPasses;
         host.CameraSync.UpdateView(size.X, size.Y);
+        if (_ashlandsClearance is not null) UpdateAshlandsOcclusion((float)dt);
         FollowFrameGeneration();
         var pointer = PreparePointer(takeFile);
         host.PlayBench.BenchLap(5);
