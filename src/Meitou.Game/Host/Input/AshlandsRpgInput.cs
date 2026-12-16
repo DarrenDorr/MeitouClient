@@ -19,7 +19,7 @@ internal sealed class AshlandsRpgInput
     static readonly Key[] OwnedKeys =
     [
         Key.W, Key.A, Key.S, Key.D, Key.LeftShift, Key.RightShift,
-        Key.LeftControl, Key.RightControl,
+        Key.LeftControl, Key.RightControl, Key.CapsLock,
     ];
 
     ActorScope? _owner;
@@ -28,13 +28,15 @@ internal sealed class AshlandsRpgInput
     bool _wasRpg;
 
     /// <summary>
-    /// The host supplies physical CapsLock state/edge separately until native Key support is
-    /// added. Ctrl chords must be classified by the host before routing.
+    /// CapsLock comes from the native key snapshot; optional edges are retained for
+    /// synthetic adapters. Ctrl chords must be classified by the host before routing.
     /// ReleaseOwnedMove identifies the OLD owner, never a newly selected character.
     /// </summary>
     internal Route Update(TickInput raw, bool rpg, bool eligible, ActorScope? selected,
         bool capsDown = false, bool capsPressed = false, bool otherCtrlChord = false)
     {
+        capsDown |= raw.IsDown(Key.CapsLock);
+        capsPressed |= raw.WasPressed(Key.CapsLock);
         var requested = rpg && eligible ? selected : null;
         ActorScope? release = null;
         if (_owner != requested)
