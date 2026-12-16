@@ -113,6 +113,8 @@ public enum TaskSource : byte
     /// An NPC's engine start (healing, leader rescue, looting, a kidnapper's or a guard's lift).
     /// </summary>
     Npc,
+    /// <summary>Transient local RPG movement, admitted only by the owning world.</summary>
+    AshlandsManual,
 }
 
 /// <summary>
@@ -508,7 +510,11 @@ public static class TaskStart
         var table = world.Characters;
         if (table.Phase == TablePhase.Parallel) throw new InvalidOperationException("tasks start in the serial phases only");
         var cold = table.Cold(slot)!;
-        if (AshlandsBlocks(world, slot, request.Row, request.Source)) return StartResult.Ordered;
+        if (request.Source == TaskSource.AshlandsManual)
+        {
+            if (!world.AshlandsPermitsMoveStart(slot, request)) return StartResult.Ordered;
+        }
+        else if (AshlandsBlocks(world, slot, request.Row, request.Source)) return StartResult.Ordered;
         if (!request.Forced && !Eligible(world, cold, request.Row)) return StartResult.NotEligible;
         var current = (CharacterTask)table.Next[slot].Task;
         var handler = world.Tasks.Of(request.Task, request.Row, request.Site);
@@ -575,7 +581,8 @@ public static class TaskStart
     // Native NPC engine starts are not classified as voluntary here. Mandatory
     // body rows remain executable; any other direct mutation needs its own audit.
     static bool AshlandsBlocks(World world, int slot, TaskType row, TaskSource source) =>
-        world.AshlandsOwns(slot) && source != TaskSource.Npc && !World.AshlandsBodyRow(row);
+        source == TaskSource.AshlandsManual ||
+        (world.AshlandsOwns(slot) && source != TaskSource.Npc && !World.AshlandsBodyRow(row));
 
     static bool Yields(CharacterCold cold, TaskSource source) => source is TaskSource.Goal or TaskSource.Reaction && DecisionSystem.Ordered(cold);
 
