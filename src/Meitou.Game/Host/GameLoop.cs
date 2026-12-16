@@ -1616,6 +1616,9 @@ sealed class GameLoop(GameHost host)
         }
 
         host.CameraSync.UpdateLoadingPause();
+        // The opt-in local controller releases ownership even on a covered
+        // frame that will not advance the session. Normal RTS is unchanged.
+        if (host.Session is WorldSession localSession) localSession.RefreshAshlandsController();
 
         // TICKS HAPPEN HERE!
         if (!host.Transitions.Covered) host.Session.Advance(frameDt);   // loading and arrival preserve the loaded world's exact time
