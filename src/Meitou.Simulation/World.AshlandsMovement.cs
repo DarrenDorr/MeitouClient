@@ -21,6 +21,9 @@ public sealed partial class World
     const float AshlandsLookAhead = 36f;
     const float AshlandsProbe = 4f;
     const float AshlandsHeightStep = 8f;
+    const float AshlandsRecoveryReach = 12f;
+    long _ashlandsProgressTick = -1;
+    Vector2 _ashlandsProgressAt, _ashlandsProgressHeading;
 
     internal bool AshlandsPermitsMoveStart(int slot, in TaskRequest request) =>
         Characters.Phase == TablePhase.Inputs && _ashlandsStartingSlot == slot
@@ -78,12 +81,23 @@ public sealed partial class World
             if (heading.LengthSquared() <= 1e-6f)
             {
                 StopAshlandsOwnedMove(slot);
+                ResetAshlandsProgress();
                 return AshlandsMoveResult.Idle;
             }
             heading = Vector2.Normalize(heading);
 
+            // A queued path is not proof of displacement. Retry on a shorter
+            // corridor after a bounded no-progress interval; new input direction
+            // is never held hostage by the preceding failed request.
+            bool retry = AshlandsNeedsReplan(n.Position, heading);
+            if (retry && owned)
+            {
+                StopAshlandsOwnedMove(slot);
+                owned = false;
+            }
             if (!TryAshlandsLocalTarget(n.Position, heading,
-                cold.FootprintRadius > 0 ? cold.FootprintRadius : CombatTuning.DefaultFootprint, out var target))
+                cold.FootprintRadius > 0 ? cold.FootprintRadius : CombatTuning.DefaultFootprint, out var target,
+                retry ? AshlandsRecoveryReach : AshlandsLookAhead))
             {
                 StopAshlandsOwnedMove(slot);
                 return AshlandsMoveResult.Blocked;
@@ -141,17 +155,20 @@ public sealed partial class World
     // Walk the existing near-height surface in short samples, using the native
     // wall sweep and stand query. Do not choose a random neighbouring floor or
     // use unloaded-zone fallback. Native path service does the actual movement.
-    internal bool TryAshlandsLocalTarget(Vector3 from, Vector2 heading, float radius, out Vector3 target)
+    internal bool TryAshlandsLocalTarget(Vector3 from, Vector2 heading, float radius, out Vector3 target,
+        float reach = AshlandsLookAhead)
     {
         target = from;
         if (!float.IsFinite(from.X) || !float.IsFinite(from.Y) || !float.IsFinite(from.Z)
             || !float.IsFinite(heading.X) || !float.IsFinite(heading.Y)
             || heading.LengthSquared() < .99f || heading.LengthSquared() > 1.01f
             || !float.IsFinite(radius) || radius <= 0
+            || !float.IsFinite(reach) || reach < AshlandsProbe || reach > AshlandsLookAhead
             || Walkability.AwaitsMesh(from.X, from.Z)) return false;
 
         var at = from;
-        for (float distance = 0; distance < AshlandsLookAhead; distance += AshlandsProbe)
+        var lastVisible = from;
+        for (float distance = 0; distance < reach; distance += AshlandsProbe)
         {
             var step = Walkability.Slide(at, heading * AshlandsProbe, radius);
             if (!float.IsFinite(step.X) || !float.IsFinite(step.Y)
@@ -163,16 +180,19 @@ public sealed partial class World
                 || !float.IsFinite(y) || MathF.Abs(y - at.Y) > AshlandsHeightStep
                 || !Walkability.IsOnSurface(x, z, y)) break;
             at = new Vector3(x, y, z);
+            // A wall-slide corridor can bend around a corner. Keep the longest
+            // directly visible prefix instead of rejecting every valid short step.
+            if (!Walkability.LineOfSight(from, at)) break;
+            lastVisible = at;
         }
 
         // WalkPath uses FinalArrive (1) for the final ordinary waypoint, not
         // ArriveRadius (10), which is used for corner/occupied-goal logic.
         // Keep valid short destinations in tight corridors; never reduce the
         // actor footprint or skip the native wall/height checks.
-        if (Vector2.DistanceSquared(new(from.X, from.Z), new(at.X, at.Z))
+        if (Vector2.DistanceSquared(new(from.X, from.Z), new(lastVisible.X, lastVisible.Z))
             <= MovementSystem.FinalArrive * MovementSystem.FinalArrive) return false;
-        if (!Walkability.LineOfSight(from, at)) return false;
-        target = at;
+        target = lastVisible;
         return true;
     }
 
@@ -186,8 +206,33 @@ public sealed partial class World
         _ashlandsHeading = Vector2.Zero;
     }
 
+    bool AshlandsNeedsReplan(Vector3 position, Vector2 heading)
+    {
+        var at = new Vector2(position.X, position.Z);
+        if (_ashlandsProgressTick < 0 || Vector2.Dot(_ashlandsProgressHeading, heading) < .995f
+            || Vector2.DistanceSquared(at, _ashlandsProgressAt) >= 1.5f * 1.5f)
+        {
+            _ashlandsProgressTick = Tick;
+            _ashlandsProgressAt = at;
+            _ashlandsProgressHeading = heading;
+            return false;
+        }
+        long interval = Math.Max(1, (long)MathF.Ceiling(.75f / TickSeconds));
+        if (Tick - _ashlandsProgressTick < interval) return false;
+        _ashlandsProgressTick = Tick;
+        _ashlandsProgressAt = at;
+        return true;
+    }
+
+    void ResetAshlandsProgress()
+    {
+        _ashlandsProgressTick = -1;
+        _ashlandsProgressAt = _ashlandsProgressHeading = Vector2.Zero;
+    }
+
     void ResetAshlandsMovement()
     {
+        ResetAshlandsProgress();
         _ashlandsWalk = false;
         _ashlandsHeading = Vector2.Zero;
     }
@@ -198,5 +243,10 @@ public sealed partial class World
         h.Add(_ashlandsWalk ? 1 : 0);
         h.Add(_ashlandsHeading.X);
         h.Add(_ashlandsHeading.Y);
+        h.Add(_ashlandsProgressTick);
+        h.Add(_ashlandsProgressAt.X);
+        h.Add(_ashlandsProgressAt.Y);
+        h.Add(_ashlandsProgressHeading.X);
+        h.Add(_ashlandsProgressHeading.Y);
     }
 }
