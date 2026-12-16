@@ -87,6 +87,12 @@ sealed partial class InteriorView(GameHost host)
     /// The followed character the viewed floor follows (game: PI+0x270): the viewed floor follows that character's floor changes only.
     /// </summary>
     CharacterId? _floorFollow;
+    bool _floorFollowManual;
+
+    // RPG uses the owned actor, independently of the strategy follow target.
+    CharacterId? ManualFloorActor => host.Session is WorldSession local && local.Camera.IsAshlands
+        && local.World.AshlandsOwner is { } owner && owner.Epoch == local.Epoch
+        ? owner.Actor : null;
     /// <summary>
     /// Sentinel for <see cref="_followedFloor"/> when no character is followed.
     /// </summary>
@@ -262,7 +268,7 @@ sealed partial class InteriorView(GameHost host)
     /// </summary>
     InteriorVolume? FollowedBuilding(Rendering.Objects.IObjectSpace objects)
     {
-        if (host.Player?.Follow is not { } id) return null;
+        if ((ManualFloorActor ?? host.Player?.Follow) is not { } id) return null;
 
         foreach (var c in host.Session.CurrentSnapshot.Characters)
             if (c.Id == id) return objects.InteriorAt(host.Characters.DrawnPosition(c), InsideMargin);
@@ -552,18 +558,20 @@ sealed partial class InteriorView(GameHost host)
     /// </summary>
     void FollowFloor(Rendering.Objects.IObjectSpace objects)
     {
-        var follow = host.Player?.Follow;
+        var manual = ManualFloorActor;
+        var follow = manual ?? host.Player?.Follow;
         if (follow is not { } id || host.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id) is not { } c)
         {
-            (_floorFollow, _followedFloor) = (null, NoFloor);
+            (_floorFollow, _followedFloor, _floorFollowManual) = (null, NoFloor, false);
             return;
         }
         var at = host.Characters.DrawnPosition(c);
         int floor = c.HeldFloor is { } held
             ? held.Floor
             : objects.InteriorAt(at, InsideMargin) is { } building ? building.FloorAt(at) : 0;
-        if (_floorFollow != id || floor != _followedFloor) ViewedFloor = floor;
-        (_floorFollow, _followedFloor) = (id, floor);
+        if (manual is not null || _floorFollowManual || _floorFollow != id || floor != _followedFloor)
+            ViewedFloor = floor;
+        (_floorFollow, _followedFloor, _floorFollowManual) = (id, floor, manual is not null);
     }
 
     /// <summary>
