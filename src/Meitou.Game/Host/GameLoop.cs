@@ -215,6 +215,7 @@ sealed class GameLoop(GameHost host)
     WorldSession? _ashlandsSession;
     long _ashlandsWindowEpoch;
     bool _ashlandsRequested, _ashlandsMouseCaptured;
+    bool _ashlandsWaitFocusNeutral;
     readonly HashSet<EngineButton> _ashlandsConsumedButtons = [];
     readonly AshlandsOccluderFade _ashlandsFade = new();
     Rendering.Objects.WorldObjectRenderer? _ashlandsFadeRenderer;
@@ -278,7 +279,7 @@ sealed class GameLoop(GameHost host)
 
     AshlandsRpgController.Frame AshlandsWindowFrame()
     {
-        bool eligible = _ashlandsClearance is not null && !_headless && _window is not null
+        bool eligible = _ashlandsClearance is not null && !_ashlandsWaitFocusNeutral && !_headless && _window is not null
             && _mice.Count == 1 && _windowFocused
             && host.Session is WorldSession local && !local.Simulation.IsPaused
             && !host.GameOptions.Server && host.Replica is null && host.ServerHub is null
@@ -307,6 +308,13 @@ sealed class GameLoop(GameHost host)
     void RefreshAshlandsWindow()
     {
         if (_ashlandsClearance is null) return;
+        if (_ashlandsWaitFocusNeutral && _windowFocused
+            && !_keyboards.Any(k => k.SupportedKeys.Any(k.IsKeyPressed))
+            && !_mice.Any(m => m.SupportedButtons.Any(m.IsButtonPressed)))
+        {
+            host.Session.Input.ResetAshlandsFocusInput();
+            _ashlandsWaitFocusNeutral = false;
+        }
         if (_ashlandsSession != host.Session || _ashlandsSession?.Epoch != _ashlandsWindowEpoch)
         {
             // WorldSession detaches on replacement; old sessions are disposed by
@@ -926,7 +934,14 @@ sealed class GameLoop(GameHost host)
             if (!focused)
             {
                 _highlightHeld = false;
-                host.Session.Input.ReleaseAll();
+                if (_ashlandsClearance is not null && _ashlandsRequested)
+                {
+                    _ashlandsWaitFocusNeutral = true;
+                    host.Session.Input.ResetAshlandsFocusInput();
+                    _ashlandsConsumedButtons.Clear();
+                    _lastMouse = null;
+                }
+                else host.Session.Input.ReleaseAll();
                 _itemLabelGrab?.Update(false);
                 host.Player.GroundItemPicks.LabelPress = null;
             }
