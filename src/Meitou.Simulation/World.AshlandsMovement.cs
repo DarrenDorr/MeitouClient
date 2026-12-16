@@ -14,6 +14,7 @@ public sealed partial class World
     // Transient local-only state; the host supplies a strictly increasing input
     // sequence for this world's lifetime, not a render-frame number that resets.
     long _ashlandsInputSequence = -1;
+    internal long AshlandsLastInputSequence => _ashlandsInputSequence;
     int _ashlandsStartingSlot = -1;
     bool _ashlandsWalk;
     Vector2 _ashlandsHeading;
