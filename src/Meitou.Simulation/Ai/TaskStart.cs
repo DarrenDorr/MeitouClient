@@ -508,6 +508,7 @@ public static class TaskStart
         var table = world.Characters;
         if (table.Phase == TablePhase.Parallel) throw new InvalidOperationException("tasks start in the serial phases only");
         var cold = table.Cold(slot)!;
+        if (AshlandsBlocks(world, slot, request.Row, request.Source)) return StartResult.Ordered;
         if (!request.Forced && !Eligible(world, cold, request.Row)) return StartResult.NotEligible;
         var current = (CharacterTask)table.Next[slot].Task;
         var handler = world.Tasks.Of(request.Task, request.Row, request.Site);
@@ -549,7 +550,7 @@ public static class TaskStart
     public static StartResult Walk(World world, int slot, System.Numerics.Vector2 goal, byte mode, TaskType row, TaskSource source)
     {
         var point = new System.Numerics.Vector3(goal.X, float.NaN, goal.Y);
-        if (Yields(world.Characters.Cold(slot)!, source)) return StartResult.Ordered;   // before a refusal would stand the order's walk
+        if (AshlandsBlocks(world, slot, row, source) || Yields(world.Characters.Cold(slot)!, source)) return StartResult.Ordered;   // before a refusal would stand the order's walk
         if (DestinationAccess.WalkRefused(world, slot, row, point)) return Refuse(world, slot);
 
         return Start(world, slot, new TaskRequest(CharacterTask.GoTo, row, source) { Goal = goal, Mode = mode });
@@ -561,7 +562,7 @@ public static class TaskStart
     /// </summary>
     public static StartResult Walk(World world, int slot, System.Numerics.Vector3 at, byte mode, TaskType row, TaskSource source)
     {
-        if (Yields(world.Characters.Cold(slot)!, source)) return StartResult.Ordered;   // before a refusal would stand the order's walk
+        if (AshlandsBlocks(world, slot, row, source) || Yields(world.Characters.Cold(slot)!, source)) return StartResult.Ordered;   // before a refusal would stand the order's walk
         if (DestinationAccess.WalkRefused(world, slot, row, at)) return Refuse(world, slot);
 
         return Start(world, slot, new TaskRequest(CharacterTask.GoTo, row, source) { Point = at, Mode = mode });
@@ -571,6 +572,11 @@ public static class TaskStart
     /// Whether a start from <paramref name="source"/> yields to the character's order (<see cref="StartResult.Ordered"/>): a goal's or a
     /// reaction's, while an NPC's order holds it (<see cref="DecisionSystem.Ordered"/>). A step of a follow row is decided by the caller.
     /// </summary>
+    // Native NPC engine starts are not classified as voluntary here. Mandatory
+    // body rows remain executable; any other direct mutation needs its own audit.
+    static bool AshlandsBlocks(World world, int slot, TaskType row, TaskSource source) =>
+        world.AshlandsOwns(slot) && source != TaskSource.Npc && !World.AshlandsBodyRow(row);
+
     static bool Yields(CharacterCold cold, TaskSource source) => source is TaskSource.Goal or TaskSource.Reaction && DecisionSystem.Ordered(cold);
 
     /// <summary>
@@ -605,7 +611,7 @@ public static class TaskStart
     {
         var table = world.Characters;
         var cold = table.Cold(slot)!;
-        if (DecisionSystem.Ordered(cold)) return;   // the order's task is not the AI's to replace
+        if (AshlandsBlocks(world, slot, request.Row, request.Source) || DecisionSystem.Ordered(cold)) return;   // the order's task is not the AI's to replace
 
         cold.Running = new RunningTask(request.Task, request.Row, request.Source, request.Job, request.Target, request.Site, world.Tick)
         {
