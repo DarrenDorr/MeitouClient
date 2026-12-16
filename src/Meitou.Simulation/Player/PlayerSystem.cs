@@ -507,7 +507,8 @@ public sealed class PlayerSystem(PopulationData? data = null) : ITickSystem, ITa
         var table = world.Characters;
         foreach (var id in world.Ordered(stop, stop.Characters))
         {
-            if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+            if (!table.TryResolveNext(id, out int slot) || world.AshlandsOwns(slot)
+                || table.Cold(slot) is not { IsPlayer: true } cold) continue;
             PlayerOrders.Stop(world, slot, cold);
         }
     }
