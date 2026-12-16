@@ -311,6 +311,22 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
         _ashlandsOccluderWeights = next;
     }
 
+    // Only known, currently drawable placement identities can consume a
+    // positive collision hit. Do not infer occlusion from bounding spheres.
+    internal HashSet<string> AshlandsDrawableOccluders(Vector3 eye, float reach, IReadOnlySet<string> candidates)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        if (candidates.Count == 0 || !float.IsFinite(reach) || reach <= 0 || reach > 400f) return result;
+        foreach (var inst in RayInstances(eye, reach))
+        {
+            if (!candidates.Contains(inst.Placed.PlacementId) || inst.Stand || inst.TerrainMode
+                || RayHidden(inst) || ClosedAround(inst) || UnderConstruction(inst) || Arriving(inst)
+                || inst.Placed.Kind is not (PlacedKind.Item or PlacedKind.BuildingPart)) continue;
+            result.Add(inst.Placed.PlacementId);
+        }
+        return result;
+    }
+
     internal static float AshlandsDrawWeight(float native, string placementId,
         IReadOnlyDictionary<string, float> weights, bool eligible)
         => eligible && weights.TryGetValue(placementId, out float factor) && float.IsFinite(factor)
