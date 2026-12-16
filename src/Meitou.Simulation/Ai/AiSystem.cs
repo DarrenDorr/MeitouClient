@@ -415,6 +415,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// </summary>
     void ThinkOne(World world, int i, CharacterCold cold, AiMind mind, Squad squad, Blackboard board, ChooserRow? row, int hour, bool replan)
     {
+        if (world.AshlandsSuppressChooser(i)) return;
         if (world.Decisions.OrderStep(row) is { } order)
         {
             row!.Pick = order;
