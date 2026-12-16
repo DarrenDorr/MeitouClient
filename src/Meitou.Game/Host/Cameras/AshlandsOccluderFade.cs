@@ -53,6 +53,24 @@ internal sealed class AshlandsOccluderFade
         return Snapshot();
     }
 
+    // All samples must have answered in the supported static query domain.
+    // An empty answer is a miss only in that domain, never proof of a clear scene.
+    internal static HashSet<string>? CollectStaticHits(System.Numerics.Vector3 eye,
+        IReadOnlyList<System.Numerics.Vector3> targets,
+        Func<System.Numerics.Vector3, System.Numerics.Vector3, string[]?> query)
+    {
+        if (targets.Count == 0 || targets.Count > 3) return null;
+        var hits = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in targets)
+        {
+            var answer = query(eye, target);
+            if (answer is null) return null;
+            foreach (var id in answer)
+                if (!string.IsNullOrWhiteSpace(id)) hits.Add(id);
+        }
+        return hits;
+    }
+
     // A frame consumer cannot mutate or retain a reference to the live map.
     IReadOnlyDictionary<string, float> Snapshot() =>
         new System.Collections.ObjectModel.ReadOnlyDictionary<string, float>(
