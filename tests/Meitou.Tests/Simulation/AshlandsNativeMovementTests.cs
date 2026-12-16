@@ -121,7 +121,8 @@ public sealed class AshlandsNativeMovementTests
     public void Local_target_refuses_large_height_discontinuity()
     {
         using var world = new SimWorld(new WorldSettings(), new OpenGroundWalkability((x,z) => x > 4 ? 366 : 300));
-        Assert.False(world.TryAshlandsLocalTarget(new Vector3(0,300,0), Vector2.UnitX, 1, out _));
+        Assert.True(world.TryAshlandsLocalTarget(new Vector3(0,300,0), Vector2.UnitX, 1, out var target));
+        Assert.Equal(new Vector3(4,300,0), target);
     }
 
     [Fact]
@@ -142,6 +143,38 @@ public sealed class AshlandsNativeMovementTests
         Assert.Equal(new Vector3(4,300,0), ahead);
         Assert.True(world.TryAshlandsLocalTarget(from, -Vector2.UnitX, 1, out var back, 12));
         Assert.Equal(new Vector3(-12,300,0), back);
+    }
+
+    [Fact]
+    public void Edge_recovery_only_accepts_player_directed_same_height_exit()
+    {
+        using var world = new SimWorld(new WorldSettings(), new FurnitureEdge());
+        var from = new Vector3(0, 300, 0);
+        Assert.True(world.TryAshlandsLocalTarget(from, Vector2.UnitX, 1, out var target));
+        Assert.Equal(new Vector3(3, 300, 0), target);
+        Assert.False(world.TryAshlandsLocalTarget(from, -Vector2.UnitX, 1, out _));
+        Assert.False(world.TryAshlandsLocalTarget(from, Vector2.UnitY, 1, out _));
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Edge_recovery_refuses_blocked_unloaded_or_other_floor(bool blocked, bool unloaded, bool raised)
+    {
+        using var world = new SimWorld(new WorldSettings(), new FurnitureEdge(blocked, unloaded, raised));
+        Assert.False(world.TryAshlandsLocalTarget(new Vector3(0,300,0), Vector2.UnitX, 1, out _));
+    }
+
+    sealed class FurnitureEdge(bool blocked = false, bool unloaded = false, bool raised = false) : IWalkability
+    {
+        public float GroundHeight(float x, float z) => raised && x >= 2 ? 350 : 300;
+        public bool IsWalkable(float x, float z) => true;
+        public bool IsOnSurface(float x, float z, float nearY) => x >= 2;
+        public Vector3 SurfacePoint(Vector3 at, float inset) => new(3, at.Y, 0);
+        public bool AwaitsMesh(float x, float z) => unloaded && x >= 2;
+        public Vector2 Slide(Vector3 from, Vector2 step, float radius) => blocked ? Vector2.Zero : step;
+        public PathResult FindPath(Vector3 from, Vector3 to) => new([from, to]);
     }
 
     sealed class ShortCorridor : IWalkability
