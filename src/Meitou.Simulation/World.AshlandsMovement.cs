@@ -165,10 +165,12 @@ public sealed partial class World
             at = new Vector3(x, y, z);
         }
 
-        // Native arrival radius is 10. Don't submit an effectively arrived
-        // destination: this slice intentionally waits at such a tight edge.
+        // WalkPath uses FinalArrive (1) for the final ordinary waypoint, not
+        // ArriveRadius (10), which is used for corner/occupied-goal logic.
+        // Keep valid short destinations in tight corridors; never reduce the
+        // actor footprint or skip the native wall/height checks.
         if (Vector2.DistanceSquared(new(from.X, from.Z), new(at.X, at.Z))
-            <= MovementSystem.ArriveRadius * MovementSystem.ArriveRadius) return false;
+            <= MovementSystem.FinalArrive * MovementSystem.FinalArrive) return false;
         if (!Walkability.LineOfSight(from, at)) return false;
         target = at;
         return true;
