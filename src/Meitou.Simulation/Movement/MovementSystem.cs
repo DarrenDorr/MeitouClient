@@ -504,7 +504,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         foreach (var id in who)
         {
-            if (!table.TryResolveNext(id, out int found)) continue;
+            if (!table.TryResolveNext(id, out int found) || world.AshlandsOwns(found)) continue;
             if (WaitsInCage(world, found, TargetOf(order, id), order.Queued) is not null) continue;
 
             slots.Add(found);
@@ -543,7 +543,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// cage, or out of its bed and on to its point; the check <see cref="PlayerOrders.Give"/> answers.
     /// </summary>
     internal OrderCheck GiveMove(World world, int slot, Vector3 target, bool queued) =>
-        WaitsInCage(world, slot, target, queued) ?? GiveMoveTo(world, slot, MovePoints(world, [slot], target)[0], queued);
+        world.AshlandsOwns(slot) ? OrderCheck.Blocked() :
+            WaitsInCage(world, slot, target, queued) ?? GiveMoveTo(world, slot, MovePoints(world, [slot], target)[0], queued);
 
     /// <summary>
     /// A prisoner stays in its cage (row 29 is not registered for the imprisoned or chained): the order waits in its queue, and its check is
