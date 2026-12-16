@@ -128,7 +128,9 @@ public sealed partial class World
     bool InterruptAshlands(CharacterId actor)
     {
         if (!AshlandsInterruptible(actor, out int slot)) return false;
-        PlayerOrders.Stop(this, slot, Characters.Cold(slot)!);
+        var cold = Characters.Cold(slot)!;
+        cold.PathApplied = Math.Max(cold.PathApplied, cold.PathRequest);
+        PlayerOrders.Stop(this, slot, cold);
         return true;
     }
 
