@@ -91,6 +91,14 @@ internal sealed class AshlandsRpgInput
         return Idle(raw, null, release);
     }
 
+    // A frame boundary cannot prove that physical keys are neutral. Retain the
+    // RTS drain latch until an actual input tick confirms their release.
+    internal void Suspend()
+    {
+        _owner = null;
+        _armed = false;
+    }
+
     static Route Idle(TickInput native, ActorScope? owner, ActorScope? release) =>
         new(native, owner, release, Vector2.Zero, false, false, false, Vector2.Zero, 0, false);
 
