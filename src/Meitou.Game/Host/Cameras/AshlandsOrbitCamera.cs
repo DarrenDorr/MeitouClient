@@ -63,13 +63,16 @@ internal sealed class AshlandsOrbitCamera
     }
 
     /// <summary>Horizontal movement uses heading, not pitch or obstruction-adjusted eye.</summary>
-    internal Vector3 WorldMove(Vector2 intent)
+    internal Vector3 WorldMove(Vector2 intent) => WorldMoveAtYaw(intent, _yaw);
+
+    internal static Vector3 WorldMoveAtYaw(Vector2 intent, float yaw)
     {
+        if (!float.IsFinite(yaw)) return Vector3.Zero;
         if (!float.IsFinite(intent.X) || !float.IsFinite(intent.Y)) return Vector3.Zero;
         intent = Vector2.Clamp(intent, new Vector2(-1f), Vector2.One);
         if (intent.LengthSquared() > 1f) intent = Vector2.Normalize(intent);
-        var forward = new Vector3(-MathF.Sin(_yaw), 0f, -MathF.Cos(_yaw));
-        var right = new Vector3(MathF.Cos(_yaw), 0f, -MathF.Sin(_yaw));
+        var forward = new Vector3(-MathF.Sin(yaw), 0f, -MathF.Cos(yaw));
+        var right = new Vector3(MathF.Cos(yaw), 0f, -MathF.Sin(yaw));
         return right * intent.X + forward * intent.Y;
     }
 
