@@ -930,6 +930,12 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         cold.PathRequest = Paths.Submit(new CharacterId(slot, next.Generation), PathOwner(world, cold), next.Position, to,
             CombatSteering.Radius(cold), WaterCost.Of(cold), cold.RoadPreference, route);
 
+        // Manual input must never accept a superseded destination. Keep a
+        // high-water mark even after the lease ends, so an old RPG answer
+        // cannot be adopted by a subsequent ordinary RTS walk.
+        if (cold.Running?.Source == TaskSource.AshlandsManual)
+            cold.PathApplied = Math.Max(cold.PathApplied, cold.PathRequest);
+
         if (splice is null) cold.SplicePath = null;
         else cold.SpliceRequest = cold.LastSplice = cold.PathRequest;
 
@@ -990,7 +996,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
             if (cold.PathRequest != answer.Id)
             {
-                TakeOlderAnswer(world.Walkability, ref n, cold, answer);
+                if (!world.AshlandsOwns(slot))
+                    TakeOlderAnswer(world.Walkability, ref n, cold, answer);
                 continue;
             }
 
