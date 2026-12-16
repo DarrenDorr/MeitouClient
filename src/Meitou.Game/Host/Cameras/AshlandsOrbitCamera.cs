@@ -13,11 +13,13 @@ internal sealed class AshlandsOrbitCamera
     internal const float PitchLimit = MathF.PI / 2 - .01f;
     internal const float MinBoom = 20f, MaxBoom = 300f;
     float _yaw, _pitch = .2f, _requestedBoom = 120f;
+    float? _effectiveBoom;
 
     internal float RequestedBoom => _requestedBoom;
 
     internal void Reset(float yaw, float pitch, float distance)
     {
+        _effectiveBoom = null;
         _yaw = Wrap(float.IsFinite(yaw) ? yaw : 0f);
         _pitch = Math.Clamp(float.IsFinite(pitch) ? pitch : .2f, -PitchLimit, PitchLimit);
         _requestedBoom = Math.Clamp(float.IsFinite(distance) ? distance : 120f, MinBoom, MaxBoom);
@@ -35,18 +37,26 @@ internal sealed class AshlandsOrbitCamera
     /// False means the host has no valid safe pose; it must not substitute an untested
     /// position or reuse a clearance from an earlier actor/floor/ray.
     /// </summary>
-    internal bool TryPose(Vector3 anchor, Func<Vector3, Vector3, float?> clearance, out CameraState pose)
+    internal bool TryPose(Vector3 anchor, Func<Vector3, Vector3, float?> clearance, out CameraState pose,
+        float maxExtension = float.PositiveInfinity)
     {
         pose = default;
-        if (!Finite(anchor)) return false;
+        if (!Finite(anchor)) { _effectiveBoom = null; return false; }
         var requestedEye = CameraState.EyeFor(anchor, _yaw, _pitch, _requestedBoom);
-        if (!Finite(requestedEye)) return false;
+        if (!Finite(requestedEye) || float.IsNaN(maxExtension) || maxExtension < 0)
+        { _effectiveBoom = null; return false; }
         var allowed = clearance(anchor, requestedEye);
-        if (allowed is not float distance || !float.IsFinite(distance) || distance <= .01f) return false;
+        if (allowed is not float distance || !float.IsFinite(distance) || distance <= .01f)
+        { _effectiveBoom = null; return false; }
         distance = Math.Min(distance, _requestedBoom);
+        // Contract immediately to the newly validated bound. Extend only at the
+        // recovery rate, always on the current ray, never through a stale pose.
+        if (_effectiveBoom is float previous) distance = Math.Min(distance, previous + maxExtension);
         var eye = CameraState.EyeFor(anchor, _yaw, _pitch, distance);
         var look = anchor - eye;
-        if (!Finite(look) || look.LengthSquared() < 1e-8f) return false;
+        if (!Finite(look) || look.LengthSquared() < 1e-8f)
+        { _effectiveBoom = null; return false; }
+        _effectiveBoom = distance;
         pose = new CameraState(eye, Vector3.Normalize(look), Vector3.UnitY,
             anchor, _yaw, _pitch, distance, false);
         return true;
