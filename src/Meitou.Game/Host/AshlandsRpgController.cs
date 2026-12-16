@@ -78,8 +78,7 @@ internal sealed class AshlandsRpgController
             _orbit.Reset(native.Yaw, .2f, 120f);
         }
         _orbit.Input(route.Look, route.Wheel);
-        if (!_orbit.TryPose(anchor, _clearance, out var pose)
-            || !_session.World.TryAcquireAshlands(_epoch, actor))
+        if (!_session.World.TryAcquireAshlands(_epoch, actor))
         {
             Release();
             _input.Suspend();
@@ -87,7 +86,10 @@ internal sealed class AshlandsRpgController
         }
         _owned = actor;
         _prepared = true;
-        return pose;
+        // Camera obstruction is not an actor eligibility failure. If the current
+        // orbit ray has no verified safe pose, the rig restores its native view.
+        // Keep the manual lease so the player can back out or turn to an exit.
+        return _orbit.TryPose(anchor, _clearance, out var pose, maxExtension: 8f) ? pose : null;
     }
 
     internal void Apply(AshlandsRpgInput.Route route)
@@ -101,7 +103,10 @@ internal sealed class AshlandsRpgController
             return;
         }
 
-        var move = _orbit.WorldMove(route.Move);
+        // Direction must match the view actually displayed, even when the orbit
+        // is unavailable and the native view is temporarily used.
+        var move = _session.Camera.IsAshlands ? _orbit.WorldMove(route.Move)
+            : AshlandsOrbitCamera.WorldMoveAtYaw(route.Move, _session.Camera.Current.Yaw);
         var result = _session.World.ApplyAshlandsMovement(_epoch, actor,
             ++_sequence, new Vector2(move.X, move.Z), route.Sprint, route.ToggleWalk, route.ToggleSneak);
         if (result == World.AshlandsMoveResult.Rejected)
