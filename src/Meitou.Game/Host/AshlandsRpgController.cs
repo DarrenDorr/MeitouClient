@@ -129,6 +129,13 @@ internal sealed class AshlandsRpgController
         }
     }
 
+    internal void SuspendForSave()
+    {
+        Release();
+        _input.Suspend();
+        _session.Camera.EndAshlands();
+    }
+
     internal void Detach()
     {
         Release();
